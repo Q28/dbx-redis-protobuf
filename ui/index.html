@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Redis Protobuf Decoder</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<main>
+<header><div><p class="eyebrow">REDIS · PROTOBUF</p><h1 data-t="title">Redis Protobuf 解码器</h1><p data-t="subtitle">导入 Schema，将二进制还原为可阅读的 JSON。</p></div><span class="badge" id="active">…</span></header>
+<p class="notice" data-t="scope">保存并启用后，所有 Redis 详情中的 Protobuf 解码共用此配置。试解码不会保存载荷。Schema 不匹配时，即使解析成功也可能没有业务含义。</p>
+<div id="status" role="status" aria-live="polite">…</div>
+<div class="grid">
+<section class="card">
+<div class="section"><span class="step">01</span><div><h2 data-t="schemaTitle">Schema 配置</h2><p data-t="schemaHint">支持多文件 import 和内置 google/protobuf 标准定义。</p></div></div>
+<div class="actions">
+<label class="button"><span data-t="import">导入 .proto</span><input type="file" id="protoFiles" multiple accept=".proto"></label>
+<label class="button"><span data-t="folder">导入目录</span><input type="file" id="protoFolder" multiple webkitdirectory></label>
+<button id="add" data-t="add">新增文件</button><button id="remove" data-t="remove">移除</button>
+</div>
+<label for="fileSelect" data-t="file">当前文件</label><select id="fileSelect"></select>
+<label for="filePath" data-t="path">相对路径，与 import 一致</label><input id="filePath" placeholder="example/message.proto">
+<label for="schema" data-t="source">Protobuf 定义</label><textarea id="schema" spellcheck="false" placeholder='syntax = "proto3";'></textarea>
+<div class="actions"><button id="inspect" data-t="inspect">解析消息类型</button><span id="count" class="hint"></span></div>
+<label for="messageType" data-t="message">消息类型</label><select id="messageType"></select>
+<label for="wrapper" data-t="wrapper">载荷包装</label><select id="wrapper"><option value="auto" data-t="auto">自动识别 JDK byte[]</option><option value="protobuf" data-t="raw">原始 Protobuf</option><option value="jdk-byte-array" data-t="jdk">必须为 JDK byte[]</option></select>
+<label class="checkbox"><input type="checkbox" id="defaults" checked><span data-t="defaults">输出普通字段的默认值</span></label>
+<div class="actions"><button class="primary" id="save" data-t="save">保存并启用</button><button id="reload" data-t="reload">载入生效配置</button></div>
+<p class="hint" data-t="persist">仅保存 Schema、消息类型和显示选项。相同配置供所有 Redis 值使用，不自动按 Key 选择类型。</p>
+</section>
+<section class="card">
+<div class="section"><span class="step">02</span><div><h2 data-t="decodeTitle">本地试解码</h2><p data-t="decodeHint">明确选择编码，避免纯数字被误认为 Hex 或 Base64。</p></div></div>
+<div class="row"><div><label for="encoding" data-t="encoding">输入编码</label><select id="encoding"><option value="hex">Hex</option><option value="base64">Base64</option><option value="json" data-t="array">JSON 字节数组</option><option value="decimal" data-t="decimal">十进制字节列表</option></select></div><label class="button"><span data-t="binary">读取二进制</span><input type="file" id="binary"></label></div>
+<label for="payload" data-t="payload">待解码字节</label><textarea id="payload" spellcheck="false" placeholder="08 01"></textarea>
+<div class="actions"><button class="primary" id="decode" data-t="decode">试解码</button><button id="clear" data-t="clear">清空载荷</button><button id="copy" disabled data-t="copy">复制 JSON</button></div>
+<p class="hint" id="meta" data-t="limit">载荷最多 2 MiB。空载荷按 Protobuf 空消息处理。</p>
+<pre id="output" tabindex="0" data-t="empty">解码结果将显示在这里。</pre>
+<p class="hint" data-t="integer">64 位整数以字符串输出；bytes 使用 Base64，enum 使用名称。未知字段按标准 Protobuf 规则处理，不出现在 JSON 中。</p>
+</section>
+</div>
+<footer data-t="footer">使用方法：先保存配置，再在 Redis 值详情的 Decode → Plugin 中选择 Protobuf。变更配置后，重新选择解码器以刷新已有视图。</footer>
+</main><script src="input.js"></script><script src="app.js"></script>
+</body></html>

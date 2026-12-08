@@ -1,0 +1,3 @@
+Redis Protobuf Decoder third-party runtime licenses.
+DBX SDK (Apache-2.0), protocompile (Apache-2.0), protobuf-go and golang.org/x/sync (BSD-3-Clause).
+See corresponding license text files.

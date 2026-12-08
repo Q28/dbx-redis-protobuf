@@ -1,0 +1,56 @@
+{
+  "$schema": "https://raw.githubusercontent.com/t8y2/dbx/main/plugins/manifest.schema.json",
+  "manifest_version": 1,
+  "id": "io.github.q28.redis-protobuf",
+  "name": "Redis Protobuf Decoder",
+  "version": "0.1.0",
+  "publisher": "q28",
+  "source": "https://github.com/Q28/dbx-redis-protobuf/tree/v0.1.0",
+  "homepage": "https://github.com/Q28/dbx-redis-protobuf",
+  "description": "Decode Redis Protobuf using local .proto schemas and optional JDK byte[] unwrapping.",
+  "icon": "assets/plugin.svg",
+  "engines": {
+    "dbx": ">=0.6.55",
+    "host_api": "1"
+  },
+  "permissions": [],
+  "entrypoints": {
+    "backend": {
+      "protocol_versions": [
+        1
+      ],
+      "transport": "stdio-jsonl",
+      "executable": "bin/windows-x64/dbx-plugin-redis-protobuf.exe"
+    },
+    "ui": {
+      "root": "ui",
+      "entry": "ui/index.html"
+    }
+  },
+  "capabilities": [
+    {
+      "id": "protobuf",
+      "label": "Protobuf (active schema)",
+      "kind": "redis-value-codec-v1"
+    }
+  ],
+  "contributions": [
+    {
+      "type": "workbench",
+      "id": "io.github.q28.redis-protobuf.workbench",
+      "label": "Redis Protobuf Decoder",
+      "icon": "assets/plugin.svg"
+    }
+  ],
+  "localizations": {
+    "zh-CN": {
+      "name": "Redis Protobuf 解码器",
+      "description": "导入本地 .proto 解码 Redis 值，支持 JDK byte[] 包装。",
+      "contributions": {
+        "io.github.q28.redis-protobuf.workbench": {
+          "label": "Protobuf 解码配置"
+        }
+      }
+    }
+  }
+}

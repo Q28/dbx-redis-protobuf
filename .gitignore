@@ -1,0 +1,10 @@
+/dist/
+/.dbx-dev/
+.dbx-repository-signing-key.env
+.DS_Store
+*.log
+/.tools/
+/node_modules/
+/bin/
+/test-results/
+/backend/local_*_test.go
