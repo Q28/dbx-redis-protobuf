@@ -14,12 +14,25 @@ test('workbench imports schemas, decodes through real sidecar, persists and repo
  const lines=readline.createInterface({input:child.stdout});lines.on('line',line=>{const message=JSON.parse(line);const task=pending.get(message.id);if(task){pending.delete(message.id);message.error?task.reject(new Error(message.error.message)):task.resolve(message.result);}});
  function rpc(method,params){return new Promise((resolve,reject)=>{const request=++id;pending.set(request,{resolve,reject});child.stdin.write(JSON.stringify({jsonrpc:'2.0',id:request,method,params})+'\n');});}
  let browser;let server;
+ const decodeMethods=[];
+ let interruptChunk=false;
  try{
   const manifest=JSON.parse(fs.readFileSync(path.join(root,'manifest.json'),'utf8'));
   const init=await rpc('plugin/initialize',{host:{protocolVersions:[1]},plugin:{id:manifest.id,version:manifest.version}});assert.equal(init.plugin.id,manifest.id);
   assert.equal(init.plugin.version,manifest.version);
   server=createServer(async(req,res)=>{
-   try{if(req.url==='/rpc'){let data='';for await(const chunk of req)data+=chunk;const request=JSON.parse(data);try{res.setHeader('Content-Type','application/json');res.end(JSON.stringify({result:await rpc(request.method,request.params)}));}catch(error){res.end(JSON.stringify({error:error.message}));}return;}
+   try{if(req.url==='/rpc'){
+    let data='';req.setEncoding('utf8');for await(const chunk of req)data+=chunk;
+    const request=JSON.parse(data);
+    if(request.method.startsWith('protobuf/decode'))decodeMethods.push(request.method);
+    res.setHeader('Content-Type','application/json');
+    try{
+     if(Buffer.byteLength(data)>2*1024*1024)throw new Error('Bridge request exceeds 2 MiB');
+     if(interruptChunk && request.method==='protobuf/decode/chunk' && request.params.offset>0)throw new Error('Simulated interruption');
+     res.end(JSON.stringify({result:await rpc(request.method,request.params)}));
+    }catch(error){res.end(JSON.stringify({error:error.message}));}
+    return;
+   }
    req.url=req.url.split('?')[0];const files={'/':'index.html','/style.css':'style.css','/app.js':'app.js','/input.js':'input.js','/viewer.js':'viewer.js'};if(!files[req.url]){res.writeHead(404);res.end();return;}
    res.setHeader('Content-Type',req.url.endsWith('.js')?'text/javascript':req.url.endsWith('.css')?'text/css':'text/html');res.end(fs.readFileSync(path.join(root,'ui',files[req.url])));
    }catch(error){res.writeHead(500);res.end(error.message);}
@@ -33,6 +46,7 @@ test('workbench imports schemas, decodes through real sidecar, persists and repo
   await page.locator('#status').filter({hasText:'文件已导入'}).waitFor();await page.locator('#messageType option').filter({hasText:'demo.Sample'}).waitFor({state:'attached'});
   await page.locator('#save').click();await page.locator('#status').filter({hasText:'配置已保存'}).waitFor();
   await page.locator('#payload').fill('08 01 12 03 41 64 61');await page.locator('#decode').click();await page.locator('#output').filter({hasText:'Ada'}).waitFor();assert.equal(JSON.parse(await page.locator('#output').textContent()).id,'1');
+  assert.deepEqual(decodeMethods,['protobuf/decode']);
   const redis=await rpc('redis/codec/decode',{codecId:'protobuf',rawBase64:'CAESA0FkYQ==',context:{db:0,redisType:'string'}});assert.equal(redis.value.name,'Ada');
   // 在开发宿主实际可用的窗口尺寸下，试解码和结果区域都应在首屏内。
   for(const [width,height] of [[1244,816],[828,684],[1170,684]]){
@@ -72,6 +86,27 @@ test('workbench imports schemas, decodes through real sidecar, persists and repo
   await page.locator('#panel').waitFor();
   await page.locator('#toDecode').click();
   await page.setViewportSize({width:1170,height:684});
+  // 原始输入恰好 2 MiB，末尾 id 跨请求传输后仍能读取，超出一字节则在本地拒绝。
+  const exact=Buffer.alloc(2*1024*1024);
+  exact.set([0x7a,0xfa,0xff,0x7f]);exact.set([8,42],exact.length-2);
+  const readBinary=buffer=>page.locator('#binary').setInputFiles({name:'limit.bin',mimeType:'application/octet-stream',buffer});
+  decodeMethods.length=0;
+  await readBinary(exact);
+  await page.locator('#decodeStatus').filter({hasText:'二进制'}).waitFor();
+  // 中途失败须取消暂存，保留原始输入以便直接重试。
+  interruptChunk=true;
+  await page.locator('#decode').click();
+  await page.locator('#decodeStatus[data-kind="error"]').filter({hasText:'Simulated interruption'}).waitFor();
+  assert.deepEqual(decodeMethods,['protobuf/decode/chunk','protobuf/decode/chunk','protobuf/decode/cancel']);
+  interruptChunk=false;
+  decodeMethods.length=0;
+  await page.locator('#decode').click();
+  await page.locator('#decodeStatus[data-kind="warning"]').waitFor();
+  assert.equal(JSON.parse(await page.locator('#output').textContent()).id,'42');
+  assert.deepEqual(decodeMethods,['protobuf/decode/chunk','protobuf/decode/chunk','protobuf/decode']);
+  await readBinary(Buffer.alloc(exact.length+1));
+  await page.locator('#decodeStatus[data-kind="error"]').filter({hasText:'2 MiB'}).waitFor();
+  assert.equal(decodeMethods.length,3);
   await page.reload();await page.locator('#status').filter({hasText:'已载入生效配置'}).waitFor();assert.equal(await page.locator('#messageType').inputValue(),'demo.Sample');assert.equal(await page.locator('#payload').inputValue(),'');
   await page.goto('http://127.0.0.1:'+server.address().port+'/?lang=en');await page.locator('#status').filter({hasText:'Active profile loaded'}).waitFor();assert.equal(await page.locator('#save').isHidden(),true);
   const idle=()=>page.waitForFunction(()=>!document.querySelector('#workspace').inert);

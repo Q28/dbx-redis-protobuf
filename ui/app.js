@@ -45,6 +45,10 @@
   };
   const status=(message,kind)=>text('status',message,kind);
   function explain(error) {
+    if(error instanceof AggregateError && error.message==='Upload cancellation failed'){
+      const cleanup=t===zh?'未能取消传输，暂存数据将在 30 秒内清理。':'Could not cancel upload. Temporary data expires within 30 seconds.';
+      return explain(error.errors[0])+' '+cleanup;
+    }
     const detail=error.message || String(error);
     if(t!==zh)return detail;
     if(error instanceof SyntaxError)return 'JSON 格式错误，请检查字节数组。';
@@ -58,7 +62,7 @@
       SCHEMA_EMPTY:'文件中没有消息定义。',SCHEMA_COMPILE:'编译失败，请检查文件路径、依赖和语法。',
       PROFILE_EXISTS:t.duplicateName,PROFILE_NAME:t.invalidName,PROFILE_ACTIVE:'请先启用另一套配置。',PROFILE_MISSING:'配置不存在，请重新载入。',
       PROFILE_LIMIT:'配置集合超过 32 MiB。',CONFIG_WRITE:'保存失败，请检查数据目录权限。',CONFIG_READ:'无法读取配置，请检查配置文件。',
-      MESSAGE_TYPE:t.select,BUSY:'解码器正忙，请稍后重试。'
+      MESSAGE_TYPE:t.select,BUSY:'解码器正忙，请稍后重试。',UPLOAD:'输入分块不完整或已过期，请重新试解码。'
     };
     const code=detail.match(/\b([A-Z_]+):/)?.[1];
     return messages[code]?messages[code]+' '+(code==='SCHEMA_COMPILE'?detail.split('SCHEMA_COMPILE:').pop().trim():'('+code+')'):detail;
@@ -514,6 +518,33 @@
   for(const [id,directory] of [['protoFiles',false],['protoFolder',true]])$(id).addEventListener('change',()=>busy(async()=>{
     try { await importFiles($(id).files,directory); } finally { $(id).value=''; }
   },'fileStatus'));
+  async function decodeBytes(config,bytes) {
+    // 1. DBX 限制整条请求的 UTF-8 字节数，计入 Schema 和 Base64 膨胀，并给宿主参数留余量。
+    const method='protobuf/decode';
+    const metadata=JSON.stringify({method,params:{config,rawBase64:''}});
+    const requestBytes=new TextEncoder().encode(metadata).length+4*Math.ceil(bytes.length/3);
+    if(requestBytes<=2*1024*1024-256 || !bytes.length){
+      return bridge.invoke(method,{config,rawBase64:ProtoInput.toBase64(bytes)});
+    }
+    // 2. 每块独立编码，最后只发送配置和一次性 ID，避免大 Schema 与数据叠加超限。
+    const chunkBytes=1024*1024;
+    let uploadId;
+    try {
+      for(let offset=0;offset<bytes.length;offset+=chunkBytes){
+        const rawBase64=ProtoInput.toBase64(bytes.subarray(offset,offset+chunkBytes));
+        const result=await bridge.invoke('protobuf/decode/chunk',{uploadId,offset,total:bytes.length,rawBase64});
+        uploadId=result.uploadId;
+      }
+      return await bridge.invoke(method,{config,uploadId});
+    } catch(error) {
+      // 3. 优先报告原始错误。宿主断开导致取消失败时，后端仍会超时清理。
+      if(uploadId){
+        try { await bridge.invoke('protobuf/decode/cancel',{uploadId}); }
+        catch(cleanup) { throw new AggregateError([error,cleanup],'Upload cancellation failed'); }
+      }
+      throw error;
+    }
+  }
   // 6. 将解码提示放在操作区域。输入变化立即清除上一轮输出和错误。
   function decode() {
     if(compact.matches)panel(false);
@@ -522,7 +553,7 @@
       const next=config();
       text('decodeStatus',t.busy);
       const bytes=ProtoInput.parse($('payload').value,$('encoding').value);
-      const result=await bridge.invoke('protobuf/decode',{config:next,rawBase64:ProtoInput.toBase64(bytes)});
+      const result=await decodeBytes(next,bytes);
       output=JSON.stringify(result.value,null,2);
       showJson(output,result.value);
       const summary=result.inputBytes+' '+t.bytes+' · '+(result.wrapped?t.wrapped:t.plain);

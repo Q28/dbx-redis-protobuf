@@ -52,11 +52,13 @@ type plugin struct {
 	compiled  *compiledSchema
 	loadError error
 	slots     chan struct{}
+	uploads   decodeUploads
 }
 
 func (p *plugin) Handle(_ sdk.RequestContext, method string, params json.RawMessage, _ *sdk.Emitter) (any, *sdk.PluginError) {
 	switch method {
-	case "protobuf/profile/save", "protobuf/profile/activate", "protobuf/profile/delete", "protobuf/config/get", "protobuf/schema/inspect", "protobuf/config/save", "protobuf/decode", redisDecodeMethod:
+	case "protobuf/profile/save", "protobuf/profile/activate", "protobuf/profile/delete", "protobuf/config/get", "protobuf/schema/inspect", "protobuf/config/save",
+		"protobuf/decode/chunk", "protobuf/decode/cancel", "protobuf/decode", redisDecodeMethod:
 	default:
 		return nil, sdk.MethodNotFound(method)
 	}
@@ -119,19 +121,49 @@ func (p *plugin) handle(method string, params json.RawMessage) (any, error) {
 			return nil, err
 		}
 		return map[string]any{"saved": true, "messageType": config.MessageType}, nil
+	case "protobuf/decode/chunk":
+		var request decodeChunk
+		if json.Unmarshal(params, &request) != nil {
+			return nil, errors.New("PARAMS: invalid decode chunk")
+		}
+		id, err := p.uploads.add(request)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"uploadId": id}, nil
+	case "protobuf/decode/cancel":
+		var request struct {
+			UploadID string `json:"uploadId"`
+		}
+		if json.Unmarshal(params, &request) != nil || request.UploadID == "" {
+			return nil, errors.New("PARAMS: uploadId is required")
+		}
+		p.uploads.remove(request.UploadID)
+		return map[string]any{"cancelled": true}, nil
 	case "protobuf/decode":
 		var request struct {
 			Config    Config  `json:"config"`
 			RawBase64 *string `json:"rawBase64"`
+			UploadID  string  `json:"uploadId"`
 		}
-		if json.Unmarshal(params, &request) != nil || request.RawBase64 == nil {
-			return nil, errors.New("PARAMS: rawBase64 and config are required")
+		if json.Unmarshal(params, &request) != nil || (request.RawBase64 == nil) == (request.UploadID == "") {
+			return nil, errors.New("PARAMS: provide either rawBase64 or uploadId")
+		}
+		var raw []byte
+		if request.UploadID != "" {
+			upload := p.uploads.remove(request.UploadID)
+			if upload == nil || len(upload.data) != upload.total {
+				return nil, errors.New("UPLOAD: incomplete or expired input, retry decoding")
+			}
+			raw = upload.data
+		} else {
+			var err error
+			raw, err = decodeBase64(*request.RawBase64)
+			if err != nil {
+				return nil, err
+			}
 		}
 		compiled, err := prepare(request.Config)
-		if err != nil {
-			return nil, err
-		}
-		raw, err := decodeBase64(*request.RawBase64)
 		if err != nil {
 			return nil, err
 		}
