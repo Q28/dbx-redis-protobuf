@@ -1,5 +1,22 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');require('../ui/input.js');
-const {parse,toBase64}=globalThis.ProtoInput;
+const {parse,toBase64,convert,MAX_BYTES}=globalThis.ProtoInput;
+test('conversions preserve bytes between all text formats',()=>{
+ const formats={hex:'00 FF 80',base64:'AP+A',json:'[0,255,128]',decimal:'0, 255, 128'};
+ for(const [source,text] of Object.entries(formats)){
+  for(const [target,expected] of Object.entries(formats))assert.equal(convert(text,source,target),expected);
+ }
+ assert.equal(convert('{"$class":"[B","$values":[0,-1,-128]}','json','decimal'),formats.decimal);
+ assert.equal(convert('','hex','json'),'[]');
+ assert.equal(convert('[]','json','hex'),'');
+ assert.throws(()=>convert('0x1','hex','decimal'),/HEX:/);
+ assert.throws(()=>convert('FF'.repeat(MAX_BYTES+1),'hex','base64'),/PAYLOAD_LIMIT:/);
+ const hex='FF '.repeat(8192)+'01';
+ assert.equal(convert(convert(hex,'hex','base64'),'base64','hex'),hex);
+});
+test('hex accepts complete groups and rejects missing digits or separators',()=>{
+ for(const text of ['0801','08-01','0x0801','0x08, 0X01','08 : 01','08\n01'])assert.deepEqual([...parse(text,'hex')],[8,1]);
+ for(const text of ['0x','-1 -2','-0 -8 -0 -1','0 8 0 1','080x01','08 0x 01','08,','08,,01','08--01',':08','0x1'])assert.throws(()=>parse(text,'hex'),/HEX:/);
+});
 test('all input encodings preserve original bytes',()=>{for(const [text,mode]of [['00 ff 80','hex'],['AP+A','base64'],['[0,-1,-128]','json'],['{"$class":"[B","$values":[0,-1,-128]}','json'],['0, -1, -128','decimal']])assert.equal(toBase64(parse(text,mode)),'AP+A');});
 test('ambiguous numeric input has explicit semantics',()=>{assert.equal(toBase64(parse('10','hex')),'EA==');assert.equal(toBase64(parse('10','decimal')),'Cg==');assert.throws(()=>parse('10','base64'));});
 test('invalid input is rejected instead of silently coerced',()=>{for(const [text,mode]of [['[256]','json'],['[1.5]','json'],['{"$values":[1]}','json'],['xyz','hex'],['0z12','hex'],['AB==','base64'],['1e2','decimal']])assert.throws(()=>parse(text,mode));});

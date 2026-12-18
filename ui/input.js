@@ -25,9 +25,24 @@
       if (!parts.every(value => /^-?\d+$/.test(value))) throw new Error('DECIMAL: invalid signed byte list');
       bytes = fromArray(parts.map(Number));
     } else if (encoding === 'hex') {
-      const hex = source.replace(/0x/gi, '').replace(/[\s:,\-]/g, '');
-      if (!/^(?:[0-9a-f]{2})*$/i.test(hex)) throw new Error('HEX: use two hexadecimal digits per byte');
-      bytes = Uint8Array.from(hex.match(/../g) || [], value => parseInt(value, 16));
+      // 只在完整的字节组之间接受分隔符，不能跨组拼接半个字节。
+      const group = /(?:0x)?([0-9a-f]+)/iy;
+      const separator = /\s*[:,\-]\s*|\s+/y;
+      const invalid = () => new Error('HEX: use two hexadecimal digits per byte');
+      const buffer = new Uint8Array(Math.min(MAX_BYTES, Math.floor(source.length / 2)));
+      let count = 0;
+      while (group.lastIndex < source.length) {
+        const token = group.exec(source);
+        if (!token || token[1].length % 2) throw invalid();
+        const digits = token[1];
+        if (count + digits.length / 2 > MAX_BYTES) throw new Error('PAYLOAD_LIMIT: input exceeds 2 MiB');
+        for (let i = 0; i < digits.length; i += 2) buffer[count++] = parseInt(digits.slice(i, i + 2), 16);
+        if (group.lastIndex === source.length) break;
+        separator.lastIndex = group.lastIndex;
+        if (!separator.test(source) || separator.lastIndex === source.length) throw invalid();
+        group.lastIndex = separator.lastIndex;
+      }
+      bytes = buffer.subarray(0, count);
     } else if (encoding === 'base64') {
       const normalized = source.replace(/\s/g, '');
       if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(normalized)) throw new Error('BASE64: invalid standard Base64');
@@ -37,5 +52,20 @@
     if (bytes.length > MAX_BYTES) throw new Error('PAYLOAD_LIMIT: input exceeds 2 MiB');
     return bytes;
   }
-  globalThis.ProtoInput = { parse, toBase64, MAX_BYTES };
+  const hex = Array.from({length:256}, (_, i) => i.toString(16).padStart(2, '0').toUpperCase());
+  function convert(text, source, target) {
+    const bytes = parse(text, source);
+    if (target === 'base64') return toBase64(bytes);
+    if (target === 'json') return '[' + bytes.join(',') + ']';
+    if (target === 'decimal') return bytes.join(', ');
+    if (target === 'hex') {
+      const chunks = [];
+      for (let i = 0; i < bytes.length; i += 8192) {
+        chunks.push(Array.from(bytes.subarray(i, i + 8192), byte => hex[byte]).join(' '));
+      }
+      return chunks.join(' ');
+    }
+    throw new Error('ENCODING: unsupported output encoding');
+  }
+  globalThis.ProtoInput = { parse, toBase64, convert, MAX_BYTES };
 })();

@@ -2,38 +2,148 @@
 <html lang="zh-CN">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Redis Protobuf Decoder</title><link rel="stylesheet" href="style.css"></head>
 <body>
-<main>
-<header><div><p class="eyebrow">REDIS · PROTOBUF</p><h1 data-t="title">Redis Protobuf 解码器</h1><p data-t="subtitle">导入 Schema，将二进制还原为可阅读的 JSON。</p></div><span class="badge" id="active">…</span></header>
-<p class="notice" data-t="scope">保存并启用后，所有 Redis 详情中的 Protobuf 解码共用此配置。试解码不会保存载荷。Schema 不匹配时，即使解析成功也可能没有业务含义。</p>
-<div id="status" role="status" aria-live="polite">…</div>
-<div class="grid">
-<section class="card">
-<div class="section"><span class="step">01</span><div><h2 data-t="schemaTitle">Schema 配置</h2><p data-t="schemaHint">支持多文件 import 和内置 google/protobuf 标准定义。</p></div></div>
+<main id="workspace">
+<header>
+  <div class="brand"><b aria-hidden="true">{ }</b><h1>Redis Protobuf</h1></div>
+  <div class="profile">
+    <select id="profileSelect" data-label="editing"></select>
+    <input id="profileName" data-label="profileName" maxlength="80" autocomplete="off">
+    <span id="draftState"></span>
+  </div>
+  <div class="actions" id="profileActions">
+    <button id="newProfile"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span data-t="newProfile">新建</span></button>
+    <button id="activate" class="primary" data-t="activate" hidden>启用</button>
+    <button id="saveOnly" class="primary" data-t="saveOnly" hidden>保存</button>
+    <button id="save" data-t="save" hidden>保存并启用</button>
+    <button id="discard" data-t="discard" hidden>放弃修改</button>
+    <div class="more">
+      <button id="more" aria-expanded="false" aria-controls="options" data-label="more"><span data-t="more">更多</span> <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+      <div id="options" hidden>
+        <button id="rename" data-t="rename">重命名</button>
+        <button id="duplicateProfile" data-t="duplicateProfile">复制为新配置</button>
+        <button id="reload" data-t="reload">返回生效配置</button>
+        <hr>
+        <button id="importProfile" data-t="importProfile">导入配置</button>
+        <button id="exportProfile" data-t="exportProfile">导出配置</button>
+        <button id="deleteProfile" data-t="deleteProfile">删除配置</button>
+        <hr>
+        <button id="help" data-t="help">使用帮助</button>
+      </div>
+    </div>
+  </div>
+</header>
+<div class="info">
+  <button id="togglePanel" aria-expanded="true" aria-controls="panel"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v16H3ZM9 4v16"/></svg><span>Schema</span></button>
+  <span id="active"></span>
+  <span id="status" role="status"></span>
+</div>
+<div id="layout">
+  <aside id="panel" class="card">
+    <section>
+      <div class="bar"><h2 data-t="filesTitle">Proto 文件</h2><span id="count" class="pill"></span></div>
+      <div class="actions files">
+        <button id="importFiles"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 15V3m-5 5 5-5 5 5M4 14v5h16v-5"/></svg><span data-t="import">导入 .proto</span></button>
+        <button id="importFolder"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg><span data-t="folder">目录</span></button>
+        <button id="add"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span data-t="add">新增</span></button>
+        <input type="file" id="protoFiles" multiple accept=".proto" hidden>
+        <input type="file" id="protoFolder" multiple webkitdirectory hidden>
+      </div>
+      <div class="bar" id="currentFile">
+        <select id="fileSelect" data-label="file"></select>
+        <button id="edit" data-label="edit"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m4 16-1 5 5-1L21 7l-4-4ZM14 6l4 4"/></svg></button>
+        <button id="remove" data-label="remove"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg></button>
+      </div>
+      <p id="fileStatus" role="status"></p>
+    </section>
+    <section class="types">
+      <div class="bar"><h2 data-t="message">消息类型</h2><span class="pill" id="typeCount"></span>
+        <button class="plain" id="inspect" data-label="inspect"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-2 8M20 4v6h-6"/></svg></button>
+      </div>
+      <label class="search"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6"/></svg><input type="search" id="typeSearch" data-placeholder="typeSearch" autocomplete="off"></label>
+      <select id="messageType" size="5" data-label="message"></select>
+      <p id="schemaHint" role="status"></p>
+    </section>
+    <section class="settings">
+      <label for="wrapper" data-t="wrapper">载荷包装</label>
+      <select id="wrapper"><option value="auto" data-t="auto">自动识别 JDK byte[]</option><option value="protobuf" data-t="raw">原始 Protobuf</option><option value="jdk-byte-array" data-t="jdk">必须为 JDK byte[]</option></select>
+      <label class="check"><input type="checkbox" id="defaults" checked><span data-t="defaults">输出普通字段的默认值</span></label>
+      <button id="toDecode" class="primary" data-t="toDecode">返回试解码</button>
+    </section>
+  </aside>
+  <div id="work">
+    <section class="card input">
+      <div class="bar">
+        <h2 data-t="payload">待解码字节</h2>
+        <select id="encoding" data-label="encoding"><option value="hex">Hex</option><option value="base64">Base64</option><option value="json" data-t="array">JSON 字节数组</option><option value="decimal" data-t="decimal">十进制字节列表</option></select>
+        <select id="convert" data-label="convert"><option value="" disabled selected data-t="convert">转换为…</option></select>
+        <button id="readBinary"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg><span data-t="binary">读取二进制</span></button>
+        <input type="file" id="binary" hidden>
+      </div>
+      <textarea id="payload" data-label="payload" spellcheck="false" placeholder="08 01"></textarea>
+      <div class="bar execute">
+        <button class="primary" id="decode" aria-keyshortcuts="Control+Enter Meta+Enter"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 4v16l13-8Z"/></svg><span data-t="decode">试解码</span><kbd>Ctrl ↵</kbd></button>
+        <button class="plain" id="clear" data-t="clear">清空</button>
+        <span id="context"></span>
+      </div>
+      <p id="decodeStatus" role="status"></p>
+    </section>
+    <section class="card result">
+      <div class="bar">
+        <h2 data-t="result">JSON 结果</h2>
+        <label class="search"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6"/></svg><input id="find" type="search" data-placeholder="find" autocomplete="off"><span id="hits"></span></label>
+        <button class="plain" id="prev" data-label="prev"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg></button>
+        <button class="plain" id="next" data-label="next"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+        <button id="fold" data-t="fold">折叠</button>
+        <button id="copy"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 8h12v13H8zM15 5V3H4v13h1"/></svg><span data-t="copy">复制 JSON</span></button>
+        <button id="maximize" class="plain" data-label="maximize" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/><path d="M10 4v6H4m16 0h-6V4m0 16v-6h6M4 14h6v6"/></svg></button>
+      </div>
+      <div id="output" tabindex="0" data-label="result"></div>
+      <div id="fieldMenu" hidden>
+        <button data-t="copyValue">复制值</button>
+        <button data-t="copyName">复制字段名</button>
+        <button data-t="copyPath">复制路径</button>
+        <button data-t="copyNode">复制节点 JSON</button>
+      </div>
+      <div id="copyStatus" role="status"></div>
+    </section>
+  </div>
+</div>
+</main>
+<dialog id="editor" aria-labelledby="editorTitle">
+  <div class="bar"><h2 id="editorTitle" data-t="source">编辑 Proto 源码</h2><button value="close" data-t="done">完成</button></div>
+  <label for="filePath" data-t="path">相对路径，与 import 一致</label>
+  <input id="filePath" placeholder="example/message.proto">
+  <textarea id="schema" data-label="source" spellcheck="false"></textarea>
+  <p id="editorHint" role="status"></p>
+</dialog>
+<dialog id="guidance">
+  <h2 data-t="help">使用帮助</h2>
+  <p data-t="scope">选择配置只切换编辑内容。所有 Redis 详情共用一个生效项，切换后才能删除原配置。</p>
+  <p data-t="footer">保存并启用后，在 Redis 值详情的 Decode → Plugin 中选择 Protobuf。切换生效项后请在已有详情中重新选择解码器。</p>
+  <p data-t="limit">试解码使用当前编辑内容，不保存载荷。输入最多 2 MiB，空载荷按空消息处理。按 Ctrl + Enter 解码，Ctrl + F 搜索结果。</p>
+  <p data-t="tools">输入编码决定如何读取文本。「转换为」保留字节并转换文本。右键点击 JSON 字段或点击行号处的省略号可复制值、字段名、路径或节点。按 Esc 退出最大化。</p>
+  <p data-t="integer">64 位整数以字符串输出，bytes 使用 Base64，enum 使用名称。未知字段不出现在 JSON 中，解析成功仍需核对消息类型。</p>
+  <button value="close" data-t="close">关闭</button>
+</dialog>
+<dialog id="question" aria-labelledby="questionText">
+<p id="questionText"></p>
 <div class="actions">
-<label class="button"><span data-t="import">导入 .proto</span><input type="file" id="protoFiles" multiple accept=".proto"></label>
-<label class="button"><span data-t="folder">导入目录</span><input type="file" id="protoFolder" multiple webkitdirectory></label>
-<button id="add" data-t="add">新增文件</button><button id="remove" data-t="remove">移除</button>
+<button value="cancel" autofocus data-t="cancel">取消</button>
+<button id="alternative" value="alternative"></button>
+<button id="confirm" value="confirm" class="primary"></button>
 </div>
-<label for="fileSelect" data-t="file">当前文件</label><select id="fileSelect"></select>
-<label for="filePath" data-t="path">相对路径，与 import 一致</label><input id="filePath" placeholder="example/message.proto">
-<label for="schema" data-t="source">Protobuf 定义</label><textarea id="schema" spellcheck="false" placeholder='syntax = "proto3";'></textarea>
-<div class="actions"><button id="inspect" data-t="inspect">解析消息类型</button><span id="count" class="hint"></span></div>
-<label for="messageType" data-t="message">消息类型</label><select id="messageType"></select>
-<label for="wrapper" data-t="wrapper">载荷包装</label><select id="wrapper"><option value="auto" data-t="auto">自动识别 JDK byte[]</option><option value="protobuf" data-t="raw">原始 Protobuf</option><option value="jdk-byte-array" data-t="jdk">必须为 JDK byte[]</option></select>
-<label class="checkbox"><input type="checkbox" id="defaults" checked><span data-t="defaults">输出普通字段的默认值</span></label>
-<div class="actions"><button class="primary" id="save" data-t="save">保存并启用</button><button id="reload" data-t="reload">载入生效配置</button></div>
-<p class="hint" data-t="persist">仅保存 Schema、消息类型和显示选项。相同配置供所有 Redis 值使用，不自动按 Key 选择类型。</p>
-</section>
-<section class="card">
-<div class="section"><span class="step">02</span><div><h2 data-t="decodeTitle">本地试解码</h2><p data-t="decodeHint">明确选择编码，避免纯数字被误认为 Hex 或 Base64。</p></div></div>
-<div class="row"><div><label for="encoding" data-t="encoding">输入编码</label><select id="encoding"><option value="hex">Hex</option><option value="base64">Base64</option><option value="json" data-t="array">JSON 字节数组</option><option value="decimal" data-t="decimal">十进制字节列表</option></select></div><label class="button"><span data-t="binary">读取二进制</span><input type="file" id="binary"></label></div>
-<label for="payload" data-t="payload">待解码字节</label><textarea id="payload" spellcheck="false" placeholder="08 01"></textarea>
-<div class="actions"><button class="primary" id="decode" data-t="decode">试解码</button><button id="clear" data-t="clear">清空载荷</button><button id="copy" disabled data-t="copy">复制 JSON</button></div>
-<p class="hint" id="meta" data-t="limit">载荷最多 2 MiB。空载荷按 Protobuf 空消息处理。</p>
-<pre id="output" tabindex="0" data-t="empty">解码结果将显示在这里。</pre>
-<p class="hint" data-t="integer">64 位整数以字符串输出；bytes 使用 Base64，enum 使用名称。未知字段按标准 Protobuf 规则处理，不出现在 JSON 中。</p>
-</section>
+</dialog>
+<dialog id="transfer" aria-labelledby="transferTitle">
+<h2 id="transferTitle"></h2>
+<p class="hint" id="transferHint"></p>
+<button id="chooseProfile" data-t="readJSON">读取 JSON 文件</button><input type="file" id="profileFile" accept=".json,application/json" hidden>
+<label for="profileJSON" data-t="profileJSON">配置 JSON</label>
+<textarea id="profileJSON" spellcheck="false"></textarea>
+<p id="transferError" role="alert"></p>
+<div class="actions">
+<button value="cancel" data-t="close">关闭</button>
+<button type="button" class="primary" id="transferAction"></button>
 </div>
-<footer data-t="footer">使用方法：先保存配置，再在 Redis 值详情的 Decode → Plugin 中选择 Protobuf。变更配置后，重新选择解码器以刷新已有视图。</footer>
-</main><script src="input.js"></script><script src="app.js"></script>
+</dialog>
+<script src="input.js"></script><script src="viewer.js"></script><script src="app.js"></script>
 </body></html>

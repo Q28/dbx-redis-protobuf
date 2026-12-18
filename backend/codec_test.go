@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	sdk "github.com/t8y2/dbx/plugins/sdk/go/dbx-plugin-sdk"
 	"google.golang.org/protobuf/encoding/protowire"
 	"os"
 	"path/filepath"
@@ -101,6 +102,73 @@ func TestStandardUnknownDuplicateAndEmpty(t *testing.T) {
 	}
 }
 
+func TestRedisUnknownFieldBoundary(t *testing.T) {
+	p := newPlugin(t.TempDir())
+	c := exampleConfig()
+	for _, defaults := range []bool{true, false} {
+		c.EmitDefaults = defaults
+		profileRPC(t, p, "protobuf/config/save", c, "")
+		for _, tc := range []struct {
+			name        string
+			raw         []byte
+			onlyUnknown bool
+		}{
+			{"empty", nil, false},
+			{"unknown", []byte{0x78, 1}, true},
+			{"multiple unknown", []byte{0x78, 0, 0x82, 1, 0}, true},
+			{"wrong wire type", []byte{0x0a, 1, 1}, true},
+			{"explicit zero", []byte{8, 0}, false},
+			{"known and unknown", []byte{8, 1, 0x78, 1}, false},
+			{"unknown and explicit false", []byte{0x78, 1, 0x20, 0}, false},
+			{"overwritten by zero", []byte{8, 1, 8, 0, 0x78, 1}, false},
+		} {
+			for _, raw := range [][]byte{tc.raw, wrappedBytes(tc.raw)} {
+				params, err := json.Marshal(map[string]string{"codecId": "protobuf", "rawBase64": base64.StdEncoding.EncodeToString(raw)})
+				if err != nil {
+					t.Fatal(err)
+				}
+				result, failure := p.Handle(sdk.RequestContext{}, "redis/codec/decode", params, nil)
+				if tc.onlyUnknown {
+					if result != nil || failure == nil || failure.Code != -32000 || !strings.HasPrefix(failure.Message, "PROTOBUF_UNKNOWN_ONLY: ") || !strings.Contains(failure.Message, "Schema 和消息类型") {
+						t.Fatalf("%s: expected schema hint, got %v, %v", tc.name, result, failure)
+					}
+				} else if failure != nil || result == nil {
+					t.Fatalf("%s: unexpected rejection: %v", tc.name, failure)
+				}
+			}
+		}
+	}
+}
+
+func TestRedisErrorLocalization(t *testing.T) {
+	p := newPlugin(t.TempDir())
+	check := func(data, prefix string) {
+		t.Helper()
+		params := json.RawMessage(`{"codecId":"protobuf","rawBase64":"` + data + `"}`)
+		result, failure := p.Handle(sdk.RequestContext{}, "redis/codec/decode", params, nil)
+		if result != nil || failure == nil || failure.Code != -32000 || !strings.HasPrefix(failure.Message, prefix) {
+			t.Fatalf("expected %q, got %v, %v", prefix, result, failure)
+		}
+	}
+	check("CAE=", "NOT_CONFIGURED: 请")
+	check("!", "BASE64: 输入")
+	c := exampleConfig()
+	profileRPC(t, p, "protobuf/config/save", c, "")
+	check("CIA=", "PROTOBUF_DECODE: 解码失败")
+	check(base64.StdEncoding.EncodeToString(wrappedBytes([]byte{8, 1})[:28]), "JDK_LENGTH: JDK byte[] 长度")
+	c.Wrapper = "jdk-byte-array"
+	profileRPC(t, p, "protobuf/config/save", c, "")
+	check("CAE=", "JDK_HEADER: 未检测到")
+	for range cap(p.slots) {
+		p.slots <- struct{}{}
+	}
+	check("CAE=", "BUSY: 解码器正忙")
+	_, failure := p.Handle(sdk.RequestContext{}, "protobuf/decode", nil, nil)
+	if failure == nil || !strings.HasPrefix(failure.Message, "BUSY: decoder") {
+		t.Fatal("workbench message changed", failure)
+	}
+}
+
 func TestInvalidSchemasAndLimits(t *testing.T) {
 	cases := []map[string]string{nil, {"../a.proto": "message A {}"}, {"/a.proto": "message A {}"}, {"a.proto": "syntax=oops"}, {"a.proto": `syntax="proto3";import "absent.proto";message A{}`}, {"a.proto": strings.Repeat(" ", maxSchemas+1)}}
 	for i, files := range cases {
@@ -172,8 +240,11 @@ func TestProfilePersistenceFailureAndRPC(t *testing.T) {
 	if _, err := loaded.handle("protobuf/config/save", params); err != nil {
 		t.Fatal("replacing profile failed", err)
 	}
-	data, err := os.ReadFile(filepath.Join(dir, "active-profile.json"))
-	if err != nil || strings.Contains(string(data), "rawBase64") {
+	data, err := os.ReadFile(filepath.Join(dir, "profiles.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "rawBase64") {
 		t.Fatal("profile includes payload")
 	}
 }

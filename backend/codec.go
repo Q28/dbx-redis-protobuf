@@ -34,6 +34,7 @@ type Config struct {
 type compiledSchema struct {
 	messages map[string]protoreflect.MessageDescriptor
 	names    []string
+	builtins []string
 	types    *protoregistry.Types
 }
 
@@ -90,10 +91,17 @@ func compileSchema(files map[string]string) (*compiledSchema, error) {
 	for _, file := range descriptors {
 		visitFile(file)
 	}
-	for name := range result.messages {
-		result.names = append(result.names, name)
+	// 2. 区分用户导入的消息和由标准库补齐的依赖，保留后者供显式选择。
+	for name, descriptor := range result.messages {
+		if _, imported := files[descriptor.ParentFile().Path()]; imported {
+			result.names = append(result.names, name)
+		} else {
+			result.builtins = append(result.builtins, name)
+		}
 	}
 	sort.Strings(result.names)
+	sort.Strings(result.builtins)
+	result.names = append(result.names, result.builtins...)
 	if len(result.names) == 0 {
 		return nil, errors.New("SCHEMA_EMPTY: no message definitions found")
 	}
@@ -157,35 +165,47 @@ func decodeBase64(value string) ([]byte, error) {
 	return data, nil
 }
 
-func decodeValue(raw []byte, config Config, compiled *compiledSchema) (any, bool, error) {
+type decodeInfo struct {
+	wrapped     bool
+	hasUnknown  bool
+	onlyUnknown bool
+}
+
+func decodeValue(raw []byte, config Config, compiled *compiledSchema) (any, decodeInfo, error) {
 	if len(raw) > maxPayload {
-		return nil, false, errors.New("PAYLOAD_LIMIT: input exceeds 2 MiB")
+		return nil, decodeInfo{}, errors.New("PAYLOAD_LIMIT: input exceeds 2 MiB")
 	}
 	payload, wrapped, err := unwrapJDK(raw, config.Wrapper)
 	if err != nil {
-		return nil, false, err
+		return nil, decodeInfo{}, err
 	}
 	descriptor, ok := compiled.messages[config.MessageType]
 	if !ok {
-		return nil, false, errors.New("MESSAGE_TYPE: configured message is unavailable")
+		return nil, decodeInfo{}, errors.New("MESSAGE_TYPE: configured message is unavailable")
 	}
 	message := dynamicpb.NewMessage(descriptor)
 	if err := (proto.UnmarshalOptions{RecursionLimit: 64, Resolver: compiled.types}).Unmarshal(payload, message); err != nil {
-		return nil, false, errors.New("PROTOBUF_DECODE: bytes do not match a valid message for the selected schema")
+		return nil, decodeInfo{}, errors.New("PROTOBUF_DECODE: bytes do not match a valid message for the selected schema")
 	}
 	// 3. 标准 ProtoJSON 保留 enum、bytes 和 oneof 语义，64 位整数输出为字符串。
 	encoded, err := (protojson.MarshalOptions{UseProtoNames: true, EmitDefaultValues: config.EmitDefaults, Resolver: compiled.types}).Marshal(message)
 	if err != nil {
-		return nil, false, errors.New("PROTOBUF_JSON: cannot render the decoded message")
+		return nil, decodeInfo{}, errors.New("PROTOBUF_JSON: cannot render the decoded message")
 	}
 	if len(encoded) > maxPayload {
-		return nil, false, errors.New("OUTPUT_LIMIT: decoded JSON exceeds 2 MiB")
+		return nil, decodeInfo{}, errors.New("OUTPUT_LIMIT: decoded JSON exceeds 2 MiB")
 	}
 	var value any
 	decoder := json.NewDecoder(bytes.NewReader(encoded))
 	decoder.UseNumber()
 	if err := decoder.Decode(&value); err != nil {
-		return nil, false, err
+		return nil, decodeInfo{}, err
 	}
-	return value, wrapped, nil
+	// 4. 未知字段保留完整的顶层编码。比较解包后的字节数，避免把显式编码的零值误判为缺失。
+	unknownBytes := len(message.GetUnknown())
+	return value, decodeInfo{
+		wrapped:     wrapped,
+		hasUnknown:  unknownBytes > 0,
+		onlyUnknown: unknownBytes > 0 && unknownBytes == len(payload),
+	}, nil
 }

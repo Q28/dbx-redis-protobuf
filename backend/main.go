@@ -3,94 +3,60 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	sdk "github.com/t8y2/dbx/plugins/sdk/go/dbx-plugin-sdk"
 )
 
 const pluginID = "io.github.q28.redis-protobuf"
-const pluginVersion = "0.1.0"
+const pluginVersion = "0.2.0"
+const redisDecodeMethod = "redis/codec/decode"
+
+// Redis 详情直接展示 RPC 错误且不传界面语言。保留错误码，工作台继续自行本地化。
+var redisErrorMessages = map[string]string{
+	"BUSY":                  "解码器正忙，请稍后重试。",
+	"PARAMS":                "解码参数无效，请重新选择 Protobuf 解码器。",
+	"BASE64":                "输入的 Base64 格式无效，请检查原始字节。",
+	"PAYLOAD_LIMIT":         "输入数据超过 2 MiB。",
+	"NOT_CONFIGURED":        "请在 Protobuf 解码配置中导入 Schema，选择消息类型并保存启用。",
+	"CONFIG_READ":           "无法载入生效配置，请检查本地配置文件和 Schema。",
+	"MESSAGE_TYPE":          "生效配置中的消息类型不可用，请重新选择并保存。",
+	"JDK_HEADER":            "未检测到 JDK byte[] 包装，请检查载荷包装设置。",
+	"JDK_FORMAT":            "仅支持独立序列化的 JDK byte[]，请检查载荷格式。",
+	"JDK_LENGTH":            "JDK byte[] 长度不匹配，请检查数据是否完整。",
+	"PROTOBUF_DECODE":       "解码失败，请核对消息类型、载荷包装和原始字节。",
+	"PROTOBUF_UNKNOWN_ONLY": "所有顶层字段均未识别，请核对生效配置的 Schema 和消息类型。",
+	"PROTOBUF_JSON":         "无法生成 JSON，请检查消息类型和嵌套消息。",
+	"OUTPUT_LIMIT":          "解码结果超过 2 MiB。",
+}
+
+func rpcError(method, message string) *sdk.PluginError {
+	if method == redisDecodeMethod {
+		code, _, _ := strings.Cut(message, ":")
+		if hint, ok := redisErrorMessages[code]; ok {
+			message = code + ": " + hint
+		}
+	}
+	return sdk.NewError(-32000, message)
+}
 
 type plugin struct {
 	mu        sync.RWMutex
 	file      string
-	config    *Config
+	writeMu   sync.Mutex
+	store     profileStore
 	compiled  *compiledSchema
 	loadError error
 	slots     chan struct{}
 }
 
-func newPlugin(directory string) *plugin {
-	p := &plugin{file: filepath.Join(directory, "active-profile.json"), slots: make(chan struct{}, 2)}
-	file, err := os.Open(p.file)
-	if errors.Is(err, os.ErrNotExist) {
-		return p
-	}
-	if err != nil {
-		p.loadError = errors.New("CONFIG_READ: cannot read saved schema profile")
-		return p
-	}
-	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, 4*1024*1024+1))
-	if err != nil {
-		p.loadError = errors.New("CONFIG_READ: cannot read saved schema profile")
-		return p
-	}
-	var config Config
-	if len(data) > 4*1024*1024 || json.Unmarshal(data, &config) != nil {
-		p.loadError = errors.New("CONFIG_READ: saved profile is invalid; import and save it again")
-		return p
-	}
-	compiled, err := prepare(config)
-	if err != nil {
-		p.loadError = fmt.Errorf("CONFIG_READ: %w", err)
-		return p
-	}
-	p.config, p.compiled = &config, compiled
-	return p
-}
-
-func (p *plugin) save(config Config, compiled *compiledSchema) error {
-	data, err := json.MarshalIndent(config, "", "  ")
-	if err != nil {
-		return err
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if err := os.MkdirAll(filepath.Dir(p.file), 0700); err != nil {
-		return errors.New("CONFIG_WRITE: cannot create plugin data directory")
-	}
-	temp, err := os.CreateTemp(filepath.Dir(p.file), "profile-*.tmp")
-	if err != nil {
-		return errors.New("CONFIG_WRITE: cannot create profile file")
-	}
-	defer os.Remove(temp.Name())
-	if err := temp.Chmod(0600); err != nil {
-		temp.Close()
-		return err
-	}
-	if _, err := temp.Write(data); err != nil {
-		temp.Close()
-		return err
-	}
-	if err := temp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(temp.Name(), p.file); err != nil {
-		return errors.New("CONFIG_WRITE: cannot replace saved profile")
-	}
-	p.config, p.compiled, p.loadError = &config, compiled, nil
-	return nil
-}
-
 func (p *plugin) Handle(_ sdk.RequestContext, method string, params json.RawMessage, _ *sdk.Emitter) (any, *sdk.PluginError) {
 	switch method {
-	case "protobuf/config/get", "protobuf/schema/inspect", "protobuf/config/save", "protobuf/decode", "redis/codec/decode":
+	case "protobuf/profile/save", "protobuf/profile/activate", "protobuf/profile/delete", "protobuf/config/get", "protobuf/schema/inspect", "protobuf/config/save", "protobuf/decode", redisDecodeMethod:
 	default:
 		return nil, sdk.MethodNotFound(method)
 	}
@@ -99,11 +65,11 @@ func (p *plugin) Handle(_ sdk.RequestContext, method string, params json.RawMess
 	case p.slots <- struct{}{}:
 		defer func() { <-p.slots }()
 	default:
-		return nil, sdk.NewError(-32000, "BUSY: decoder is processing other requests; retry when ready")
+		return nil, rpcError(method, "BUSY: decoder is processing other requests; retry when ready")
 	}
 	result, err := p.handle(method, params)
 	if err != nil {
-		return nil, sdk.NewError(-32000, err.Error())
+		return nil, rpcError(method, err.Error())
 	}
 	return result, nil
 }
@@ -111,14 +77,23 @@ func (p *plugin) Handle(_ sdk.RequestContext, method string, params json.RawMess
 func (p *plugin) handle(method string, params json.RawMessage) (any, error) {
 	// 1. 仅显式保存替换生效配置；工作台试解码不会改变 Redis 详情使用的配置。
 	switch method {
-	case "protobuf/config/get":
-		p.mu.RLock()
-		defer p.mu.RUnlock()
-		warning := ""
-		if p.loadError != nil {
-			warning = p.loadError.Error()
+	case "protobuf/config/get", "protobuf/profile/save", "protobuf/profile/activate", "protobuf/profile/delete":
+		var request profileRequest
+		if json.Unmarshal(params, &request) != nil {
+			return nil, errors.New("PARAMS: invalid profile request")
 		}
-		return map[string]any{"configured": p.config != nil, "config": p.config, "warning": warning}, nil
+		if method == "protobuf/config/get" {
+			return p.getProfile(request.Name)
+		}
+		var compiled *compiledSchema
+		if method == "protobuf/profile/save" {
+			var err error
+			compiled, err = prepare(request.Config)
+			if err != nil {
+				return nil, err
+			}
+		}
+		return p.changeProfile(method, request, compiled)
 	case "protobuf/schema/inspect":
 		var request struct {
 			Files map[string]string `json:"files"`
@@ -130,7 +105,7 @@ func (p *plugin) handle(method string, params json.RawMessage) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"messageTypes": compiled.names}, nil
+		return map[string]any{"messageTypes": compiled.names, "builtinTypes": compiled.builtins}, nil
 	case "protobuf/config/save":
 		var config Config
 		if json.Unmarshal(params, &config) != nil {
@@ -160,12 +135,12 @@ func (p *plugin) handle(method string, params json.RawMessage) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		value, wrapped, err := decodeValue(raw, request.Config, compiled)
+		value, info, err := decodeValue(raw, request.Config, compiled)
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"format": "json", "value": value, "wrapped": wrapped, "inputBytes": len(raw)}, nil
-	case "redis/codec/decode":
+		return map[string]any{"format": "json", "value": value, "wrapped": info.wrapped, "inputBytes": len(raw), "hasUnknownFields": info.hasUnknown}, nil
+	case redisDecodeMethod:
 		var request struct {
 			CodecID   string  `json:"codecId"`
 			RawBase64 *string `json:"rawBase64"`
@@ -178,7 +153,7 @@ func (p *plugin) handle(method string, params json.RawMessage) (any, error) {
 			return nil, err
 		}
 		p.mu.RLock()
-		config, compiled, loadError := p.config, p.compiled, p.loadError
+		config, compiled, loadError := p.store.Profiles[p.store.Active], p.compiled, p.loadError
 		p.mu.RUnlock()
 		if loadError != nil {
 			return nil, loadError
@@ -186,9 +161,12 @@ func (p *plugin) handle(method string, params json.RawMessage) (any, error) {
 		if config == nil {
 			return nil, errors.New("NOT_CONFIGURED: open Protobuf workbench, import .proto files and save the active message type")
 		}
-		value, _, err := decodeValue(raw, *config, compiled)
+		value, info, err := decodeValue(raw, *config, compiled)
 		if err != nil {
 			return nil, err
+		}
+		if info.onlyUnknown {
+			return nil, errors.New("PROTOBUF_UNKNOWN_ONLY: no recognized top-level fields")
 		}
 		return map[string]any{"format": "json", "value": value}, nil
 	default:
