@@ -92,6 +92,7 @@ Hex 支持连续字节、`0x` 前缀，以及空白、逗号、冒号或短横�
 ```powershell
 npm ci
 npm run setup:go
+npm run format:check
 npm test
 npm run build
 npm run test:ui
@@ -99,6 +100,12 @@ npm run package
 ```
 
 `setup:go` 面向 Windows x64，将经 SHA-256 校验的 Go 1.27.4 解压到本项目 .tools，不修改系统 PATH。已安装 Go 的其他平台可略过此步。测试与构建优先使用本地 .tools/go，否则使用 PATH 中的 Go。
+
+提交前运行 `npm run format` 自动整理代码。`npm run format:check` 只检查文件，有差异时返回非零退出码。GitHub Actions 在测试前执行同一项检查。
+
+- Go 使用 `gofmt`，范围为 `backend/`，跳过本机的 `local_*_test.go`。
+- Prettier 处理 `ui/` 的 JavaScript、HTML 和 CSS，以及 `tests/` 的 CJS 和 `scripts/` 的 MJS 文件。使用 UTF-8、LF、两空格缩进，目标行宽 100，JavaScript 优先使用单引号并保留分号。
+- PowerShell 脚本按 `.editorconfig` 使用四空格缩进。格式化命令不处理 PowerShell、第三方 SDK 或构建产物。
 
 UI 测试在 Windows 优先使用已安装的 Microsoft Edge；没有浏览器时使用 Playwright Chromium，先执行：
 

@@ -1,0 +1,13 @@
+.editorconfig text eol=lf
+.gitattributes text eol=lf
+.prettierrc.json text eol=lf
+.github/workflows/*.yml text eol=lf
+package.json text eol=lf
+package-lock.json text eol=lf
+backend/**/*.go text eol=lf
+ui/**/*.js text eol=lf
+ui/**/*.html text eol=lf
+ui/**/*.css text eol=lf
+tests/**/*.cjs text eol=lf
+scripts/**/*.mjs text eol=lf
+scripts/**/*.ps1 text eol=lf

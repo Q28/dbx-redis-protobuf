@@ -3,6 +3,8 @@
   "version": "0.2.0",
   "private": true,
   "scripts": {
+    "format": "node scripts/run.mjs format",
+    "format:check": "node scripts/run.mjs format:check",
     "test": "node scripts/run.mjs test",
     "test:ui": "node --test tests/ui.test.cjs",
     "build": "node scripts/run.mjs build",
@@ -13,6 +15,7 @@
   },
   "devDependencies": {
     "@dbx-app/plugin-cli": "0.1.10",
-    "@playwright/test": "1.56.1"
+    "@playwright/test": "1.56.1",
+    "prettier": "3.10.3"
   }
 }
