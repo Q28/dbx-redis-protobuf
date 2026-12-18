@@ -122,7 +122,9 @@ npm run dev
 5. 向插件自己的 GitHub Release 上传未签名 .dbxp、.artifact.json 和汇总 release-candidates.json。
 6. 按 dbx-store 的贡献指南提交候选信息，等待维护者审核和仓库签名。
 
-发布 workflow 目前仅构建 Windows x64。扩展平台时需增加原生 runner 和对应安装验证。workflow 固定到官方 plugin-cli-v0.1.10 ref；正式采用时可进一步锁定审核过的 commit SHA。
+[发布工作流](.github/workflows/plugin-release.yml)目前仅构建 Windows x64，调用的 DBX 复用工作流已固定到 `plugin-cli-v0.1.10` 对应的完整提交 SHA。扩展平台时需增加原生 runner 和对应安装验证。
+
+源文件 `manifest.json` 在 `entrypoints.backend` 中显式声明了 `protocol_versions: [1]` 和 `transport: "stdio-jsonl"`。[DBX CLI 0.1.10 打包时](https://github.com/t8y2/dbx/blob/333a92a09d5b3f17d3fc8447541b7147b6030de2/plugins/sdk/cli/src/lib.rs#L1013-L1022)会省略这两个默认值。[DBX 宿主](https://github.com/t8y2/dbx/blob/333a92a09d5b3f17d3fc8447541b7147b6030de2/crates/dbx-plugin-runtime/src/plugins/manifest.rs#L171-L200)读取包内清单时会使用相同的默认值。
 
 ## 目录
 
