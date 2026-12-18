@@ -22,6 +22,7 @@ import (
 
 const maxPayload = 2 * 1024 * 1024
 const maxSchemas = 512 * 1024
+const maxMessageDepth = 64
 
 // Config 只持久化 Schema 和显示选项，不保存待解码载荷。
 type Config struct {
@@ -184,8 +185,14 @@ func decodeValue(raw []byte, config Config, compiled *compiledSchema) (any, deco
 		return nil, decodeInfo{}, errors.New("MESSAGE_TYPE: configured message is unavailable")
 	}
 	message := dynamicpb.NewMessage(descriptor)
-	if err := (proto.UnmarshalOptions{RecursionLimit: 64, Resolver: compiled.types}).Unmarshal(payload, message); err != nil {
+	if err := (proto.UnmarshalOptions{RecursionLimit: maxMessageDepth, Resolver: compiled.types}).Unmarshal(payload, message); err != nil {
 		return nil, decodeInfo{}, errors.New("PROTOBUF_DECODE: bytes do not match a valid message for the selected schema")
+	}
+	// Any.value 在外层仅为 bytes，生成 JSON 前需按相同规则检查其中的消息。
+	if compiled.messages[anyTypeName] != nil {
+		if err := compiled.validateEmbedded(message, maxMessageDepth); err != nil {
+			return nil, decodeInfo{}, err
+		}
 	}
 	// 3. 标准 ProtoJSON 保留 enum、bytes 和 oneof 语义，64 位整数输出为字符串。
 	encoded, err := (protojson.MarshalOptions{UseProtoNames: true, EmitDefaultValues: config.EmitDefaults, Resolver: compiled.types}).Marshal(message)

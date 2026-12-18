@@ -11,6 +11,13 @@
     copyPath: 'Copy path',
     copyNode: 'Copy node JSON',
     copyDone: 'Copied.',
+    copyCompact: 'Copied complete JSON without indentation to fit the clipboard limit.',
+    copyLimit: 'Copy request exceeds 2 MiB. Copy a smaller field or node.',
+    copyEmpty: 'This string is empty. Use Copy node JSON to copy "".',
+    readFailed: 'Could not read the file.',
+    retained: 'The previous input is still in use.',
+    confirmInput: 'The last file was not loaded. Decode the previous input?',
+    usePrevious: 'Decode previous input',
     tools:
       'Input encoding determines how to read the text. Convert to keeps the same bytes. Right-click a field or use the dots by the line number to copy the value, name, path or node. Press Esc to restore the layout.',
     more: 'More',
@@ -136,6 +143,13 @@
     copyPath: '复制路径',
     copyNode: '复制节点 JSON',
     copyDone: '已复制。',
+    copyCompact: '已复制完整的紧凑 JSON，省略缩进以适应剪贴板限制。',
+    copyLimit: '复制请求超过 2 MiB，请选择更小的字段或节点。',
+    copyEmpty: '当前字符串为空，可用「复制节点 JSON」复制 ""。',
+    readFailed: '无法读取文件。',
+    retained: '已保留原输入，未载入新文件。',
+    confirmInput: '上次选取的文件未载入，是否继续解码原输入？',
+    usePrevious: '解码原输入',
     more: '更多',
     rename: '重命名',
     help: '使用帮助',
@@ -234,6 +248,7 @@
   let savedConfig = null,
     initialName = '',
     locked = false,
+    retainedInput = false,
     output = '',
     previousType = '',
     selectedType = '',
@@ -368,7 +383,7 @@
     if (output) showJson('');
     output = '';
     $('copy').disabled = true;
-    text('decodeStatus', '');
+    text('decodeStatus', retainedInput ? t.retained : '', retainedInput ? 'warning' : 'ok');
   }
   function isModified() {
     if ($('profileName').value.trim() !== initialName) return true;
@@ -757,8 +772,8 @@
     $('transferError').textContent = '';
     try {
       if ($('profileJSON').readOnly) {
-        await bridge.copy($('profileJSON').value);
-        status(t.copied);
+        const compact = await copyPayload($('profileJSON').value, true);
+        status(compact ? t.copyCompact : t.copied);
       } else {
         await importProfile($('profileJSON').value);
       }
@@ -830,7 +845,11 @@
       }
     }, 'fileStatus');
   for (const id of ['wrapper', 'defaults']) $(id).onchange = dirty;
-  for (const id of ['payload', 'encoding']) $(id).oninput = clearResult;
+  $('payload').oninput = () => {
+    retainedInput = false;
+    clearResult();
+  };
+  $('encoding').oninput = clearResult;
   // 先按当前编码校验，转换成功后才同步更新文本和编码，字节未变时保留解码结果。
   $('convert').onchange = () => {
     const target = $('convert').value;
@@ -839,7 +858,7 @@
       const value = ProtoInput.convert($('payload').value, $('encoding').value, target);
       $('payload').value = value;
       $('encoding').value = target;
-      if (!output) text('decodeStatus', '');
+      if (!output && !retainedInput) text('decodeStatus', '');
     } catch (error) {
       text('decodeStatus', explain(error), 'error');
     }
@@ -887,13 +906,14 @@
         }
       }, 'fileStatus'),
     );
+  const bridgeLimit = 2 * 1024 * 1024;
+  const requestSize = (params) => new TextEncoder().encode(JSON.stringify(params)).byteLength;
   async function decodeBytes(config, bytes) {
     // 1. DBX 限制整条请求的 UTF-8 字节数，计入 Schema 和 Base64 膨胀，并给宿主参数留余量。
     const method = 'protobuf/decode';
-    const metadata = JSON.stringify({ method, params: { config, rawBase64: '' } });
-    const requestBytes =
-      new TextEncoder().encode(metadata).length + 4 * Math.ceil(bytes.length / 3);
-    if (requestBytes <= 2 * 1024 * 1024 - 256 || !bytes.length) {
+    const metadata = { method, params: { config, rawBase64: '' } };
+    const requestBytes = requestSize(metadata) + 4 * Math.ceil(bytes.length / 3);
+    if (requestBytes <= bridgeLimit - 256 || !bytes.length) {
       return bridge.invoke(method, { config, rawBase64: ProtoInput.toBase64(bytes) });
     }
     // 2. 每块独立编码，最后只发送配置和一次性 ID，避免大 Schema 与数据叠加超限。
@@ -927,6 +947,10 @@
   function decode() {
     if (compact.matches) panel(false);
     return busy(async () => {
+      if (retainedInput) {
+        if ((await ask(t.confirmInput, t.usePrevious)) !== 'confirm') return;
+        retainedInput = false;
+      }
       clearResult();
       const next = config();
       text('decodeStatus', t.busy);
@@ -947,29 +971,53 @@
       if (!file) return;
       $('binary').value = '';
       clearResult();
-      if (file.size > ProtoInput.MAX_BYTES) throw new Error(t.binaryLimit);
+      // 读取成功后再同时替换编码和文本。读取失败时，按钮和快捷键都需确认旧输入。
+      let encoded;
+      try {
+        if (file.size > ProtoInput.MAX_BYTES) throw new Error(t.binaryLimit);
+        encoded = ProtoInput.toBase64(new Uint8Array(await file.arrayBuffer()));
+      } catch (error) {
+        retainedInput = true;
+        const reason = file.size > ProtoInput.MAX_BYTES ? t.binaryLimit : t.readFailed;
+        throw new Error(reason + ' ' + t.retained, { cause: error });
+      }
+      retainedInput = false;
       $('encoding').value = 'base64';
-      $('payload').value = ProtoInput.toBase64(new Uint8Array(await file.arrayBuffer()));
+      $('payload').value = encoded;
       text('decodeStatus', t.binaryRead);
     }, 'decodeStatus');
   $('clear').onclick = () => {
+    retainedInput = false;
     $('payload').value = '';
     clearResult();
     $('payload').focus();
   };
   let copyTimer;
-  function copyText(value) {
+  async function copyPayload(value, json) {
+    if (value === '') throw new Error(t.copyEmpty);
+    // 宿主按 {text} 序列化后的 UTF-8 大小限流，保留原始字符串，绝不截断。
+    let compact = false;
+    if (requestSize({ text: value }) > bridgeLimit) {
+      if (!json) throw new Error(t.copyLimit);
+      value = JSON.stringify(JSON.parse(value));
+      if (requestSize({ text: value }) > bridgeLimit) throw new Error(t.copyLimit);
+      compact = true;
+    }
+    await bridge.copy(value);
+    return compact;
+  }
+  function copyText(value, json = false) {
     return busy(async () => {
       clearTimeout(copyTimer);
       try {
-        await bridge.copy(value);
-        text('copyStatus', t.copyDone, 'success');
+        const compact = await copyPayload(value, json);
+        text('copyStatus', compact ? t.copyCompact : t.copyDone, 'success');
       } finally {
         copyTimer = setTimeout(() => text('copyStatus', ''), 2400);
       }
     }, 'copyStatus');
   }
-  $('copy').onclick = () => copyText(output);
+  $('copy').onclick = () => copyText(output, true);
   function maximize(open) {
     $('workspace').classList.toggle('maximized', open);
     const button = $('maximize');

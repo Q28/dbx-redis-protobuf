@@ -72,7 +72,7 @@
       closeMenu();
       if (action === 'copyName') copyText(key);
       else if (action === 'copyPath') copyText(path);
-      else if (action === 'copyNode') copyText(JSON.stringify(value, null, 2));
+      else if (action === 'copyNode') copyText(JSON.stringify(value, null, 2), true);
       else copyText(typeof value === 'string' ? value : JSON.stringify(value));
     });
     document.addEventListener('pointerdown', (event) => {

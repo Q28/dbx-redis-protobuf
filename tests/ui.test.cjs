@@ -118,6 +118,11 @@ test(
           locale: location.search.includes('lang=en') ? 'en' : 'zh-CN',
           ready: Promise.resolve(),
           copy: async (text) => {
+            if (
+              !text ||
+              new TextEncoder().encode(JSON.stringify({ text })).length > 2 * 1024 * 1024
+            )
+              throw new Error('Invalid DBX clipboard request');
             window.copied = text;
           },
           invoke: async (method, params) => {
@@ -269,7 +274,30 @@ test(
       ]);
       await readBinary(Buffer.alloc(exact.length + 1));
       await page.locator('#decodeStatus[data-kind="error"]').filter({ hasText: '2 MiB' }).waitFor();
+      assert.match(await page.locator('#decodeStatus').innerText(), /保留原输入/);
+      await page.locator('#decode').click();
+      await page.locator('#question button[value=cancel]').click();
+      await page.locator('#payload').press('Control+Enter');
+      await page.locator('#question').waitFor();
       assert.equal(decodeMethods.length, 3);
+      await page.locator('#confirm').click();
+      await page.locator('#decodeStatus[data-kind="warning"]').waitFor();
+      assert.equal(decodeMethods.length, 6);
+      await page.locator('#binary').evaluate((input) => {
+        const data = new DataTransfer();
+        const file = new File(['bad'], 'unreadable.bin');
+        file.arrayBuffer = async () => {
+          throw new Error('read failed');
+        };
+        data.items.add(file);
+        input.files = data.files;
+        input.dispatchEvent(new Event('change'));
+      });
+      await page.locator('#decodeStatus').filter({ hasText: '无法读取文件' }).waitFor();
+      await page.locator('#payload').fill('CAc=');
+      await page.locator('#decode').click();
+      await page.locator('#decodeStatus[data-kind="success"]').waitFor();
+      assert.equal(JSON.parse(await page.locator('#output').textContent()).id, '7');
       await page.reload();
       await page.locator('#status').filter({ hasText: '已载入生效配置' }).waitFor();
       assert.equal(await page.locator('#messageType').inputValue(), 'demo.Sample');
@@ -550,7 +578,34 @@ test(
         await lineWith('batteries').locator('.gutter').getAttribute('aria-expanded'),
         'false',
       );
-      // 4. 模拟慢响应，等待旧结果返回时仍能编辑，旧结果不能覆盖新一轮解析。
+      // 4. 不向宿主发送空字符串、超限文本或被截断的 JSON。
+      await edit('syntax="proto3";message Row { string name=1; repeated string lines=2; }');
+      await page.waitForFunction(() => document.querySelector('#messageType').value === 'Row');
+      if (!(await page.locator('#defaults').isChecked())) await click('defaults');
+      await click('clear');
+      await click('decode');
+      await copyField(lineWith('"name"'), 'copyValue');
+      assert.match(await page.locator('#copyStatus').textContent(), /string is empty/);
+      assert.equal(await copyField(lineWith('"name"'), 'copyNode'), '""');
+      const largeRows = async (count) => {
+        const entry = Buffer.concat([Buffer.from([18, 64]), Buffer.alloc(64, 65)]);
+        await readBinary(Buffer.concat(Array(count).fill(entry)));
+        await page.locator('#decodeStatus').filter({ hasText: 'Binary' }).waitFor();
+        await click('decode');
+        await page.locator('#decodeStatus[data-kind=success]').waitFor();
+      };
+      await largeRows(29300);
+      await click('copy');
+      assert.match(await page.locator('#copyStatus').textContent(), /without indentation/);
+      assert.equal(await page.evaluate(() => JSON.parse(window.copied).lines.length), 29300);
+      const node = await copyField(lineWith('"lines"'), 'copyNode');
+      assert.equal(JSON.parse(node).length, 29300);
+      assert.ok(!node.includes('\n'));
+      await largeRows(30500);
+      await click('copy');
+      assert.match(await page.locator('#copyStatus').textContent(), /exceeds 2 MiB/);
+      assert.equal(await page.evaluate(() => JSON.parse(window.copied).length), 29300);
+      // 5. 模拟慢响应，等待旧结果返回时仍能编辑，旧结果不能覆盖新一轮解析。
       await page.evaluate(() => {
         const invoke = window.dbxPlugin.invoke;
         window.dbxPlugin.invoke = async (method, params) => {

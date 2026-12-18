@@ -2,7 +2,7 @@
 
 面向 DBX 的通用 Redis Protobuf 只读解码插件。导入自己的 `.proto` 文件，选择消息类型后，可在 Redis 值详情直接查看 JSON，也可在独立工作台粘贴字节或读取二进制文件试解码。
 
-当前源码版本为 **0.2.0，支持 Windows x64**。发布者为 `q28`，插件 ID 为 `io.github.q28.redis-protobuf`。已验证 DBX CLI 开发宿主和解码接口，桌面版 Redis 值详情尚待实机验证。
+当前源码版本为 **0.2.0，支持 Windows x64**。发布者为 `q28`，插件 ID 为 `io.github.q28.redis-protobuf`。各版本测试范围见 [验证记录](VALIDATION.md)。
 
 ## 已实现能力
 
@@ -47,7 +47,8 @@ Manifest 声明 DBX >=0.6.55；还需要宿主实际提供 Redis Plugin Decode �
 - JSON 支持逐个折叠对象和数组、整体折叠和展开。按 Ctrl + F 搜索结果，Enter 和 Shift + Enter 跳转到下一个或上一个匹配行。macOS 可用 Command 替代 Ctrl。
 - 点击结果区右上角的最大化按钮，让 JSON 占满工作台。再次点击或按 Esc 还原，保留搜索和折叠状态。
 - 右键点击字段或点击行号旁的「⋯」，可复制值、字段名、路径（如 `batteries[0].soc`）或完整节点 JSON。复制字符串值时不带引号，复制节点时保留 JSON 格式。数组元素没有字段名，可复制含下标的路径。
-- 「复制 JSON」始终复制完整的格式化结果，包括折叠或视口外的内容。
+- 「复制 JSON」包含折叠和视口外的全部内容。复制完整 JSON、节点或配置时优先保留缩进。若宿主的 UTF-8 请求超过 2 MiB，会尝试紧凑格式并提示；仍超限时停止复制，不截断数据。空字符串可用「复制节点 JSON」复制为 `""`。
+- 读取二进制文件失败时保留原输入和编码。再次点击试解码或按 Ctrl + Enter 需要确认使用原输入。编辑文本、清空输入或成功载入新文件后无需确认。
 - 工作台检测到顶层未知字段时会提示核对消息类型。部分错误类型也能成功解码，未出现提示并不保证类型正确。
 
 ## 五分钟示例
@@ -127,7 +128,7 @@ npm run dev
 - 每套配置最多 32 个 Schema 文件，路径与源码合计最多 512 KiB。配置名称上限为 80 个字符。
 - Redis 原始值、手动试解码的二进制输入和输出 JSON 各自最多 2 MiB。
 - 工作台按原始字节数判断输入上限。若 Base64 和 Schema 合并后接近 DBX 的 2 MiB 单次请求上限，工作台会按每块最多 1 MiB 自动传输，再用当前配置解码。分块仅在插件内存中暂存，解码或取消后释放，未完成的传输 30 秒后清理。
-- Protobuf 消息解码递归深度上限 64；最多同时执行两个编译或解码请求。
+- Protobuf 消息解码深度上限为 64，根消息、Any 包装与内嵌消息共用该上限。列表和 map 中的每个消息按各自路径计数。Any 内的 proto2 必填字段同样需要完整。最多同时执行两个编译或解码请求。
 - Schema import 仅从导入的虚拟文件集和内置标准定义读取，不访问外部文件或网络。
 - 配置集合及生效项保存在 `DBX_PLUGIN_DATA_DIR/profiles.json`，文件上限 32 MiB。首次升级时如只有旧版 `active-profile.json`，会以 `Default` 载入，首次成功保存时写入新文件，保留旧文件。
 - 宿主未提供数据目录时，使用系统用户配置目录下的 `dbx-redis-protobuf`；通过 npm run dev 启动时使用 .tools/dev-data。
@@ -151,7 +152,7 @@ npm run dev
 1. 确定稳定插件 ID 和 publisher，同步 manifest.json、backend/main.go 及 workbench contribution ID。
 2. 将 source 和 homepage 指向公开源码仓库，在商店候选信息中填写许可证 `Apache-2.0`。
 3. 在目标 DBX 版本安装最终候选包，使用测试 Redis 验证 String 及需要支持的集合成员详情。
-4. 运行 `npm run release:check`、测试和打包，递增版本后发布源码 Tag。
+4. 运行 `npm run release:check` 核对正式身份、版本和源码地址。在干净提交上执行 `npm run package` 和 `npm run release:check -- --artifact`，用 Go 1.27.4 和 tar 校验 Windows x64 包的元数据、清单、UI 文件与后端构建提交。发布时另检查 Release 标签、触发提交及检出提交是否一致。
 5. 向插件自己的 GitHub Release 上传未签名 .dbxp、.artifact.json 和汇总 release-candidates.json。
 6. 按 dbx-store 的贡献指南提交候选信息，等待维护者审核和仓库签名。
 
