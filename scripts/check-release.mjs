@@ -67,8 +67,13 @@ function verifyArtifact(head) {
       metadata.sha256 === createHash('sha256').update(bytes).digest('hex'),
     '候选包与 artifact 元数据不一致',
   );
+  // Windows 发布任务在 Git Bash 下执行，PATH 中的 GNU tar 无法读取 ZIP 格式的 .dbxp。
+  const tar =
+    process.platform === 'win32'
+      ? path.join(process.env.SystemRoot, 'System32', 'tar.exe')
+      : 'bsdtar';
   const extract = (file) =>
-    execFileSync('tar', ['-xOf', path.basename(archive), file], {
+    execFileSync(tar, ['-xOf', path.basename(archive), file], {
       cwd: path.dirname(archive),
       maxBuffer: 32 * 1024 * 1024,
     });

@@ -152,7 +152,7 @@ npm run dev
 1. 确定稳定插件 ID 和 publisher，同步 manifest.json、backend/main.go 及 workbench contribution ID。
 2. 将 source 和 homepage 指向公开源码仓库，在商店候选信息中填写许可证 `Apache-2.0`。
 3. 在目标 DBX 版本安装最终候选包，使用测试 Redis 验证 String 及需要支持的集合成员详情。
-4. 运行 `npm run release:check` 核对正式身份、版本和源码地址。在干净提交上执行 `npm run package` 和 `npm run release:check -- --artifact`，用 Go 1.27.4 和 tar 校验 Windows x64 包的元数据、清单、UI 文件与后端构建提交。发布时另检查 Release 标签、触发提交及检出提交是否一致。
+4. 运行 `npm run release:check` 核对正式身份、版本和源码地址。在干净提交上执行 `npm run package` 和 `npm run release:check -- --artifact`，用 Go 1.27.4 和 Windows 自带的 bsdtar 校验 Windows x64 包的元数据、清单、UI 文件与后端构建提交。发布时另检查 Release 标签、触发提交及检出提交是否一致。
 5. 向插件自己的 GitHub Release 上传未签名 .dbxp、.artifact.json 和汇总 release-candidates.json。
 6. 按 dbx-store 的贡献指南提交候选信息，等待维护者审核和仓库签名。
 
