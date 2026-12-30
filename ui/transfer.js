@@ -20,7 +20,7 @@ globalThis.bindProfileTransfer = function (ui, schema, decoder, profiles) {
     $('profileJSON').readOnly = exporting;
     $('profileJSON').value = exported || '';
     $('chooseProfile').hidden = exporting;
-    $('transferAction').textContent = exporting ? t.copy : t.importProfile;
+    $('transferAction').textContent = exporting ? t.copy : t.previewImport;
     $('transferError').textContent = '';
     transfer.showModal();
   }
@@ -84,7 +84,7 @@ globalThis.bindProfileTransfer = function (ui, schema, decoder, profiles) {
     const types = await schema.inspectFiles(profile.files);
     if (!types.messageTypes.includes(profile.messageType)) throw new Error(t.importType);
 
-    importDraft(name, profile, types);
+    return importDraft(name, profile, types);
   }
   $('transferAction').addEventListener('click', async () => {
     lockTransfer(true);
@@ -93,9 +93,7 @@ globalThis.bindProfileTransfer = function (ui, schema, decoder, profiles) {
       if ($('profileJSON').readOnly) {
         const compact = await decoder.copyPayload($('profileJSON').value, true);
         status(compact ? t.copyCompact : t.copied);
-      } else {
-        await importProfile($('profileJSON').value);
-      }
+      } else if (!(await importProfile($('profileJSON').value))) return;
       transfer.close();
     } catch (error) {
       $('transferError').textContent = explain(error);

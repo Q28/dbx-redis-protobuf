@@ -55,6 +55,17 @@ workbenchTest(
       buffer: Buffer.from(exported),
     });
     await page.locator('#transferAction').click();
+    await page.locator('#profilePreview').waitFor();
+    assert.equal(await page.locator('#previewOriginal').textContent(), 'Person');
+    assert.equal(await page.locator('#previewName').textContent(), 'Person 2');
+    assert.equal(await page.locator('#previewActive').textContent(), 'Person');
+    assert.equal(await page.locator('#previewType').textContent(), 'sample.Person');
+    assert.equal(await page.locator('#previewFiles').textContent(), '1');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#profileJSON').inputValue(), exported);
+    assert.equal(await page.locator('#profileSelect').inputValue(), 'Person');
+    await page.locator('#transferAction').click();
+    await page.locator('#confirm').click();
     await page.locator('#transfer').waitFor({ state: 'hidden' });
     assert.equal(await page.locator('#profileName').inputValue(), 'Person 2');
     assert.equal(await page.locator('#messageType').inputValue(), 'sample.Person');

@@ -12,7 +12,9 @@
       ends,
       visible = [],
       folded = new Set(),
-      matches = [],
+      matchLines = [],
+      offsets = [],
+      lineCount = 0,
       position = -1;
     let lastStart = -1,
       lastEnd = -1;
@@ -163,7 +165,7 @@
       }
       div.append(gutter);
       const row = rows[i],
-        hit = matches[position]?.line === i ? matches[position].offset : -1;
+        hit = matchLines[position] === i ? offsets[position] : -1;
       const valueAt = valueStart(row);
       token(div, row.slice(0, valueAt), 'key', 0, hit);
       const value = row.slice(valueAt);
@@ -216,14 +218,14 @@
       rebuild();
     });
 
-    // 2. 按行搜索完整结果，展开匹配行的祖先节点，保留其他分支的状态。
+    // 2. 每次只高亮当前命中，展开目标行的祖先，保留其他分支的折叠状态。
     function jump(delta) {
-      if (!matches.length) return;
-      position = (position + delta + matches.length) % matches.length;
-      const target = matches[position].line,
+      if (!offsets.length) return;
+      position = (position + delta + offsets.length) % offsets.length;
+      const target = matchLines[position],
         before = folded.size;
       for (const i of folded) if (i < target && ends[i] >= target) folded.delete(i);
-      $('hits').textContent = position + 1 + '/' + matches.length;
+      $('hits').textContent = t.hits(position + 1, offsets.length, lineCount);
       if (folded.size !== before) rebuild();
       const row = folded.size ? visible.indexOf(target) : target;
       output.scrollTop = row * height - output.clientHeight / 2;
@@ -232,18 +234,24 @@
     }
     function search() {
       const term = find.value;
-      matches = [];
+      matchLines = [];
+      offsets = [];
+      lineCount = 0;
       position = -1;
       if (term) {
-        const pattern = new RegExp(term.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&'), 'i');
+        const pattern = new RegExp(term.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&'), 'gi');
         rows.forEach((row, i) => {
-          const offset = row.search(pattern);
-          if (offset >= 0) matches.push({ line: i, offset });
+          // 长字符串可能有大量重复命中，只保存行号和偏移。
+          while (pattern.test(row)) {
+            if (matchLines.at(-1) !== i) lineCount++;
+            matchLines.push(i);
+            offsets.push(pattern.lastIndex - term.length);
+          }
         });
       }
-      $('hits').textContent = term ? '0/0' : '';
-      $('prev').disabled = $('next').disabled = !matches.length;
-      if (matches.length) jump(1);
+      $('hits').textContent = term ? t.hits(0, 0, 0) : '';
+      $('prev').disabled = $('next').disabled = !offsets.length;
+      if (offsets.length) jump(1);
       else paint(true);
     }
     find.addEventListener('input', search);
@@ -264,7 +272,8 @@
       // 3. 按 JSON.stringify 的缩进行配对括号，字符串中的换行已被转义。
       rows = text ? text.split('\n') : [];
       folded.clear();
-      matches = [];
+      matchLines = [];
+      offsets = [];
       position = -1;
       find.value = '';
       $('hits').textContent = '';

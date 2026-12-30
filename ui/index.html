@@ -141,6 +141,7 @@
             </label>
             <select id="messageType" size="5" data-label="message"></select>
             <p id="schemaHint" role="status"></p>
+            <button id="locateSchema" class="locate" data-t="locate" hidden>定位错误</button>
           </section>
           <section class="settings">
             <label for="wrapper" data-t="wrapper">载荷包装</label>
@@ -203,8 +204,8 @@
                   <path d="M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6" />
                 </svg>
                 <input id="find" type="search" data-placeholder="find" autocomplete="off" />
-                <span id="hits"></span>
               </label>
+              <span id="hits" role="status"></span>
               <button class="plain" id="prev" data-label="prev">
                 <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6" /></svg>
               </button>
@@ -246,6 +247,7 @@
       <input id="filePath" placeholder="example/message.proto" />
       <textarea id="schema" data-label="source" spellcheck="false"></textarea>
       <p id="editorHint" role="status"></p>
+      <button id="locateEditor" class="locate" data-t="locate" hidden>定位错误</button>
     </dialog>
     <dialog id="guidance" aria-labelledby="helpTitle">
       <div class="bar">
@@ -263,7 +265,7 @@
             <h3 data-t="helpSchema">导入文件，选择消息类型</h3>
             <p data-t="helpSchemaText">
               在 Schema 面板导入 .proto，选择与 Redis 值对应的消息类型。文件依赖其他 .proto
-              时，点击「目录」导入整个文件夹，保留相对路径。
+              时，点击「目录」导入整个文件夹，保留相对路径。编译报错时，点击「定位错误」跳到对应文件和行列。
             </p>
           </li>
           <li>
@@ -285,9 +287,9 @@
         <details>
           <summary data-t="helpProfiles">切换配置会影响哪些 Redis 详情？</summary>
           <p data-t="helpProfilesText">
-            顶部下拉框只切换编辑内容。所有 Redis
-            详情共用标注「生效中」的配置。修改这套配置后，点击「保存」即可生效。要删除它，先启用另一套，再选回原配置，点击「更多
-            → 删除配置」。
+            顶部下拉框只切换编辑内容。导入时可预览新草稿名称，单独保存副本不影响 Redis。
+            确认切换后，所有 Redis
+            详情共用新配置。修改生效配置后点击「保存」即更新。要删除它，需先启用另一套配置。
           </p>
         </details>
         <details>
@@ -306,6 +308,13 @@
             先核对消息类型和 Schema
             版本。未知字段不会显示。要查看未赋值的普通字段，勾选「输出普通字段的默认值」。64
             位整数显示为字符串，bytes 使用 Base64，已知枚举值显示为名称。
+          </p>
+        </details>
+        <details>
+          <summary data-t="helpSearch">如何查看同一行内的多处匹配？</summary>
+          <p data-t="helpSearchText">
+            搜索框旁显示当前位置、匹配总数和匹配行数。按 Enter 查找下一处，Shift + Enter
+            返回上一处。搜索会展开匹配项所在的分支。
           </p>
         </details>
         <details>
@@ -332,6 +341,18 @@
     </dialog>
     <dialog id="question" aria-labelledby="questionText">
       <p id="questionText"></p>
+      <dl id="profilePreview" hidden>
+        <dt data-t="activeNow">当前生效</dt>
+        <dd id="previewActive"></dd>
+        <dt id="originalLabel" data-t="originalName">导入原名</dt>
+        <dd id="previewOriginal"></dd>
+        <dt data-t="profileName">配置名称</dt>
+        <dd id="previewName"></dd>
+        <dt data-t="message">消息类型</dt>
+        <dd id="previewType"></dd>
+        <dt data-t="filesTitle">Proto 文件</dt>
+        <dd id="previewFiles"></dd>
+      </dl>
       <div class="actions">
         <button value="cancel" autofocus data-t="cancel">取消</button>
         <button id="alternative" value="alternative"></button>

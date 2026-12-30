@@ -24,7 +24,7 @@ globalThis.createWorkbenchLocale = function (locale) {
     help: 'Help',
     helpSchema: 'Import your schema and select a message type',
     helpSchemaText:
-      'Import a .proto file in the Schema panel and select the message type stored in Redis. Use Folder to preserve relative import paths across files.',
+      'Import a .proto file and select the Redis message type. Use Folder to preserve relative import paths. Choose Go to error to open the file at the reported line and column.',
     helpTrial: 'Decode a sample',
     helpTrialText:
       'Choose the input encoding and paste data, or load a binary file. Click Decode to test the current draft. The plugin does not save the input or write to Redis.',
@@ -34,7 +34,7 @@ globalThis.createWorkbenchLocale = function (locale) {
     helpFaq: 'Common questions',
     helpProfiles: 'Which Redis views use the active profile?',
     helpProfilesText:
-      'The dropdown selects a profile for editing. All Redis views share the profile marked Active. Saving that profile updates it for all views. To delete it, activate another profile first, then select the old one and choose More → Delete profile.',
+      'The dropdown selects a profile for editing. Preview an import before creating a draft. Saving a copy leaves Redis unchanged. All views share the profile you activate. Saving the active profile updates it for all views. Activate another profile before deleting it.',
     helpEncoding: 'How do encoding, conversion and wrapping differ?',
     helpEncodingText:
       'With the default new file template, try Hex 0A 02 48 69 or Base64 CgJIaQ== to see Hi. Use matching bytes for your own schema. Match the encoding to the text. Convert to changes the representation while preserving the bytes. Auto detects standalone JDK byte[] wrapping.',
@@ -43,6 +43,9 @@ globalThis.createWorkbenchLocale = function (locale) {
     helpJson: 'Why are fields missing or formatted differently?',
     helpJsonText:
       'Check the message type and schema version. Unknown fields are omitted. Enable default values to see unset ordinary fields. JSON uses strings for 64-bit integers, Base64 for bytes and names for known enum values.',
+    helpSearch: 'How do I find multiple matches on one line?',
+    helpSearchText:
+      'The counter shows your position, total matches and matching lines. Enter moves to the next match and Shift + Enter to the previous one. Search expands the branch containing the match.',
     helpCopy: 'How do I copy a field or enlarge the result?',
     helpCopyText:
       'Right-click a field or use the dots beside its line number to copy the value, field name, path or node JSON. Use the maximize button above the result to enlarge it. Press Esc to restore the layout.',
@@ -53,8 +56,10 @@ globalThis.createWorkbenchLocale = function (locale) {
     typeSearch: 'Filter message types',
     result: 'JSON result',
     find: 'Search JSON',
-    prev: 'Previous matching line',
-    next: 'Next matching line',
+    prev: 'Previous match',
+    next: 'Next match',
+    hits: (current, total, lines) =>
+      `${current}/${total} ${total === 1 ? 'match' : 'matches'} · ${lines} ${lines === 1 ? 'line' : 'lines'}`,
     fold: 'Collapse',
     expand: 'Expand',
     noMatch: 'No matching types',
@@ -79,6 +84,13 @@ globalThis.createWorkbenchLocale = function (locale) {
     deleted: 'Profile deleted.',
     deletePrompt: 'Delete this profile and discard its unsaved changes?',
     importProfile: 'Import profile',
+    previewImport: 'Preview import',
+    activeNow: 'Active in Redis',
+    originalName: 'Original name',
+    draftImpact:
+      'Import as a new draft? Saved profiles and the active Redis profile will stay unchanged.',
+    switchImpact:
+      'Switch the active profile for all Redis views? Reselect the decoder in open views after switching.',
     exportProfile: 'Export profile',
     readJSON: 'Read JSON file',
     profileJSON: 'Profile JSON',
@@ -121,6 +133,7 @@ globalThis.createWorkbenchLocale = function (locale) {
     file: 'Current file',
     path: 'Relative path, matching import statements',
     source: 'Protobuf source',
+    locate: 'Go to error',
     inspect: 'Inspect message types',
     message: 'Message type',
     wrapper: 'Payload wrapper',
@@ -191,8 +204,9 @@ globalThis.createWorkbenchLocale = function (locale) {
     typeSearch: '搜索消息类型',
     result: 'JSON 结果',
     find: '搜索 JSON',
-    prev: '上一个匹配行',
-    next: '下一个匹配行',
+    prev: '上一处匹配',
+    next: '下一处匹配',
+    hits: (current, total, lines) => `${current}/${total} 处 · ${lines} 行`,
     fold: '折叠',
     expand: '展开',
     noMatch: '没有匹配的消息类型',
@@ -206,6 +220,7 @@ globalThis.createWorkbenchLocale = function (locale) {
     inspect: '重新解析',
     message: '消息类型',
     source: '编辑 Proto 源码',
+    locate: '定位错误',
     save: '保存并启用',
     copy: '复制 JSON',
     empty: '解码后将在这里显示 JSON',
@@ -226,6 +241,11 @@ globalThis.createWorkbenchLocale = function (locale) {
     deleted: '配置已删除。',
     deletePrompt: '确认删除此配置并丢弃其未保存的修改？',
     importProfile: '导入配置',
+    previewImport: '预览导入',
+    activeNow: '当前生效',
+    originalName: '导入原名',
+    draftImpact: '导入为新草稿？已有配置和 Redis 生效项都将保持不变。',
+    switchImpact: '切换所有 Redis 详情的生效配置？切换后请在已打开的详情中重新选择解码器。',
     exportProfile: '导出配置',
     readJSON: '读取 JSON 文件',
     profileJSON: '配置 JSON',

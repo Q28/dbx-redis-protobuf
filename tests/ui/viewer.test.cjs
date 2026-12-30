@@ -15,6 +15,34 @@ function fieldTools(page, idle) {
 
   return { lineWith, copyField };
 }
+workbenchTest(
+  '同一行多次匹配逐处跳转，支持反向循环和清空',
+  { seed: true },
+  async ({ page, click }) => {
+    await page.locator('#payload').fill('12 07 58 59 5A 20 58 59 5A');
+    await click('decode');
+    await click('fold');
+    const find = page.locator('#find');
+    const hits = page.locator('#hits');
+    const mark = page.locator('#output mark');
+    await find.fill('xyz');
+    assert.equal(await hits.textContent(), '1/2 处 · 1 行');
+    const first = (await mark.boundingBox()).x;
+    await find.press('Enter');
+    assert.equal(await hits.textContent(), '2/2 处 · 1 行');
+    assert.ok((await mark.boundingBox()).x > first);
+    await click('next');
+    assert.equal((await mark.boundingBox()).x, first);
+    await find.press('Shift+Enter');
+    assert.equal(await hits.textContent(), '2/2 处 · 1 行');
+    await find.fill('.*');
+    assert.equal(await hits.textContent(), '0/0 处 · 0 行');
+    assert.equal(await page.locator('#prev').isDisabled(), true);
+    await find.clear();
+    assert.equal(await hits.textContent(), '');
+    assert.equal(await mark.count(), 0);
+  },
+);
 workbenchTest('macOS 显示 Command 快捷键并支持试解码和搜索', { seed: true }, async ({ page }) => {
   await page.addInitScript(() =>
     Object.defineProperty(navigator, 'platform', { value: 'MacIntel' }),
@@ -64,7 +92,7 @@ workbenchTest(
     assert.equal(await page.locator('#output mark').textContent(), '2');
     await page.locator('#find').fill('a');
     await page.locator('#find').press('Enter');
-    assert.equal(await page.locator('#hits').textContent(), '2/2');
+    assert.equal(await page.locator('#hits').textContent(), '2/4 matches · 2 lines');
     await click('maximize');
     assert.equal(await page.locator('#panel').isHidden(), true);
     assert.equal(
@@ -77,7 +105,7 @@ workbenchTest(
     assert.equal(await page.locator('#maximize').getAttribute('aria-pressed'), 'true');
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('#panel').isVisible(), true);
-    assert.equal(await page.locator('#hits').textContent(), '2/2');
+    assert.equal(await page.locator('#hits').textContent(), '2/4 matches · 2 lines');
     await click('fold');
     assert.equal(await page.locator('#output .line').count(), 1);
     await click('fold');

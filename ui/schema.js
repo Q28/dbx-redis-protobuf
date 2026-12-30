@@ -103,9 +103,18 @@ globalThis.createSchemaEditor = function (ui, updateControls, dirty) {
     showTypeHint();
     dirty();
   };
-  function schemaStatus(message, kind) {
+  function schemaStatus(message, kind, error) {
     text('schemaHint', message, kind);
     text('editorHint', message, kind);
+    // 只接受本次编译返回且仍在草稿中的路径，缺失依赖本身不能作为打开目标。
+    const match = error?.message?.match(/\bSCHEMA_COMPILE: (.+?\.proto):(\d+):(\d+):/);
+    const canLocate = match && Object.hasOwn(files, match[1]);
+    for (const button of [$('locateSchema'), $('locateEditor')]) {
+      button.hidden = !canLocate;
+      button.onclick = canLocate
+        ? () => locateError(match[1], Number(match[2]), Number(match[3]))
+        : null;
+    }
   }
   function typeOptions(result, selected) {
     const all = result?.messageTypes || [];
@@ -143,7 +152,7 @@ globalThis.createSchemaEditor = function (ui, updateControls, dirty) {
       const result = await inspectFiles({ ...files });
       if (request === schemaRevision) typeOptions(result, selectedType || previousType);
     } catch (error) {
-      if (request === schemaRevision) schemaStatus(explain(error), 'error');
+      if (request === schemaRevision) schemaStatus(explain(error), 'error', error);
     } finally {
       inspecting = false;
       if (inspectionPending) {
@@ -190,8 +199,30 @@ globalThis.createSchemaEditor = function (ui, updateControls, dirty) {
   // 3. 编辑器直接修改草稿，不写入生效配置。
   $('fileSelect').onchange = () => renderFiles($('fileSelect').value);
   function editFile() {
-    $('editor').showModal();
+    if (!$('editor').open) $('editor').showModal();
     $('schema').focus();
+  }
+  function locateError(path, line, column) {
+    renderFiles(path);
+    editFile();
+    // protocompile 按 Unicode 码点计列，Tab 对齐到 8 列。文本框使用 UTF-16 下标和 LF。
+    const editor = $('schema');
+    const source = editor.value;
+    let offset = 0;
+    for (let i = 1; i < line; i++) {
+      const newline = source.indexOf('\n', offset);
+      if (newline < 0) return;
+      offset = newline + 1;
+    }
+    let col = 0;
+    for (const char of source.slice(offset)) {
+      if (col >= column - 1 || char === '\n') break;
+      col += char === '\t' ? 8 - (col % 8) : 1;
+      offset += char.length;
+    }
+    editor.setSelectionRange(offset, offset);
+    const lineHeight = parseFloat(getComputedStyle(editor).lineHeight);
+    editor.scrollTop = (line - 0.5) * lineHeight - editor.clientHeight / 2;
   }
   $('edit').onclick = editFile;
   $('schema').oninput = () => {

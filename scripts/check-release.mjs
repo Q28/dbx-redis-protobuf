@@ -18,8 +18,11 @@ const smoke = process.argv.includes('--smoke');
 // DBX CLI 按当前宿主构建。日常检查和正式发布共用同一组原生 runner。
 const targets = {
   'windows-x64': { runner: 'windows-2022', goos: 'windows', goarch: 'amd64' },
+  'windows-arm64': { runner: 'windows-11-arm', goos: 'windows', goarch: 'arm64' },
   'darwin-arm64': { runner: 'macos-26', goos: 'darwin', goarch: 'arm64' },
   'darwin-x64': { runner: 'macos-26-intel', goos: 'darwin', goarch: 'amd64' },
+  'linux-x64': { runner: 'ubuntu-24.04', goos: 'linux', goarch: 'amd64' },
+  'linux-arm64': { runner: 'ubuntu-24.04-arm', goos: 'linux', goarch: 'arm64' },
 };
 
 function check(condition, message) {
@@ -90,13 +93,14 @@ async function verifyArtifact(head) {
       metadata.sha256 === createHash('sha256').update(bytes).digest('hex'),
     '候选包与 artifact 元数据不一致',
   );
-  // Windows 发布任务在 Git Bash 下执行，PATH 中的 GNU tar 无法读取 ZIP 格式的 .dbxp。
-  const tar =
-    process.platform === 'win32'
-      ? path.join(process.env.SystemRoot, 'System32', 'tar.exe')
-      : '/usr/bin/tar';
+  // .dbxp 是 ZIP。Linux 的 GNU tar 不支持 ZIP，Windows 需避开 Git Bash 的同名命令。
+  const [reader, flag] = {
+    windows: [path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe'), '-xOf'],
+    darwin: ['/usr/bin/tar', '-xOf'],
+    linux: ['unzip', '-p'],
+  }[goos];
   const extract = (file) =>
-    execFileSync(tar, ['-xOf', path.basename(archive), file], {
+    execFileSync(reader, [flag, path.basename(archive), file], {
       cwd: path.dirname(archive),
       maxBuffer: 32 * 1024 * 1024,
     });

@@ -11,6 +11,7 @@ workbenchTest(
     // 两页同时编辑。旧页未收到焦点通知时，后端也必须拒绝覆盖。
     await page.locator('#profileName').fill('Concurrent');
     await click('save');
+    await click('confirm');
     const peer = await context.newPage();
     peer.setDefaultTimeout(6500);
     peer.on('pageerror', (e) => errors.push(e.message));
@@ -30,6 +31,7 @@ workbenchTest(
     // 另一页显式启用后，恢复焦点只能刷新生效项提示，不能静默覆盖草稿。
     await click('defaults');
     await peer.locator('#activate').click();
+    await peer.locator('#confirm').click();
     await peer.locator('#status').filter({ hasText: '重新选择解码器' }).waitFor();
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     await page.locator('#conflict').waitFor();

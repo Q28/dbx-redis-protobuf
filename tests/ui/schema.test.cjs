@@ -1,6 +1,47 @@
 const assert = require('node:assert/strict');
 const { workbenchTest, profile, teamSchema } = require('../helpers/workbench.cjs');
 workbenchTest(
+  '缺失 import 时定位引用文件，保留其他文件的未保存修改',
+  {},
+  async ({ page, click }) => {
+    const order =
+      'syntax="proto3"; package p; import "common/part.proto"; message Order { Part item=1; }';
+    const part = 'syntax="proto3"; package p; message Part {}';
+    await page.locator('#protoFiles').setInputFiles(
+      [
+        ['order.proto', order],
+        ['part.proto', part],
+      ].map(([name, source]) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(source) })),
+    );
+    await page.locator('#schemaHint').filter({ hasText: 'order.proto:1:36' }).waitFor();
+    assert.match(await page.locator('#schemaHint').textContent(), /common\/part\.proto/);
+    await page.locator('#fileSelect').selectOption('part.proto');
+    await click('edit');
+    await page.locator('#filePath').fill('common/new.proto');
+    await page.locator('#filePath').press('Tab');
+    const source = page.locator('#schema');
+    const draft = part + '\n// 仍未保存';
+    await source.fill(draft);
+    await click('locateEditor');
+    assert.equal(await page.locator('#filePath').inputValue(), 'order.proto');
+    assert.equal(await source.evaluate((el) => el.selectionStart), 35);
+    assert.equal(await source.inputValue(), order);
+    const prefix = 'syntax="proto3"; package p;\n\t/*中文😀*/ import ';
+    await source.fill(prefix + order.slice(35));
+    await page.locator('#editor button[value=close]').click();
+    await page.locator('#fileSelect').selectOption('common/new.proto');
+    assert.equal(await source.inputValue(), draft);
+    await click('locateSchema');
+    assert.equal(await source.evaluate((el) => el.selectionStart), prefix.length);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'schema');
+    await source.fill(order.replace('common/part.proto', 'common/new.proto'));
+    await page.locator('#editor button[value=close]').click();
+    await page.locator('#messageType option[value="p.Order"]').waitFor({ state: 'attached' });
+    assert.equal(await page.locator('#locateSchema').isHidden(), true);
+    assert.equal(await page.locator('#locateEditor').isHidden(), true);
+  },
+);
+workbenchTest(
   '重选类型、英文帮助与编辑后的类型保留',
   { language: 'en', seed: true },
   async ({ page, click, edit, help, guidance }) => {

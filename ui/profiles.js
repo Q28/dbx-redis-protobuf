@@ -199,9 +199,28 @@ globalThis.createProfiles = function (ui, schema, decoder) {
       throw new Error(t.invalidName);
     return raw;
   }
+  // 预览只展示完整名称和配置摘要。确认前不替换草稿，也不发送写入请求。
+  async function confirmProfile(name, config, action, originalName) {
+    const importing = originalName !== undefined;
+    const renamed = importing && name !== originalName;
+    $('previewActive').textContent = activeProfileName || t.none;
+    $('previewOriginal').hidden = $('originalLabel').hidden = !renamed;
+    $('previewOriginal').textContent = renamed ? originalName : '';
+    $('previewName').textContent = name;
+    $('previewType').textContent = config.messageType;
+    $('previewFiles').textContent = String(Object.keys(config.files).length);
+    $('profilePreview').hidden = false;
+    try {
+      return (await ask(importing ? t.draftImpact : t.switchImpact, action)) === 'confirm';
+    } finally {
+      $('profilePreview').hidden = true;
+    }
+  }
   async function save(activate) {
     const name = profileName();
     if (name !== editingProfileName && names.includes(name)) throw new Error(t.duplicateName);
+    const config = schema.config();
+    if (activate && activeProfileName && !(await confirmProfile(name, config, t.save))) return;
     const updatesRedis =
       activate || (!!editingProfileName && editingProfileName === activeProfileName);
     await changeProfile(
@@ -209,7 +228,7 @@ globalThis.createProfiles = function (ui, schema, decoder) {
       {
         name,
         originalName: editingProfileName,
-        config: schema.config(),
+        config,
         activate,
       },
       updatesRedis ? t.saved + ' ' + t.stale : t.savedOnly,
@@ -252,7 +271,10 @@ globalThis.createProfiles = function (ui, schema, decoder) {
         await load(names.includes(editingProfileName) ? editingProfileName : '');
     });
   $('activate').onclick = () =>
-    busy(() => changeProfile('activate', { name: editingProfileName }, t.stale));
+    busy(async () => {
+      if (await confirmProfile(editingProfileName, savedConfig, t.activate))
+        await changeProfile('activate', { name: editingProfileName }, t.stale);
+    });
   $('deleteProfile').onclick = () =>
     busy(async () => {
       if (
@@ -275,12 +297,15 @@ globalThis.createProfiles = function (ui, schema, decoder) {
       if (await mayDiscard()) await load();
     });
 
-  function importDraft(name, profile, types) {
+  async function importDraft(name, profile, types) {
+    const target = uniqueName(name);
+    if (!(await confirmProfile(target, profile, t.importProfile, name))) return false;
     beginDraft();
-    setDraft(uniqueName(name), profile, types);
+    setDraft(target, profile, types);
     updateControls();
     panel(true);
     status(t.draft);
+    return true;
   }
   bindProfileTransfer(ui, schema, decoder, { mayDiscard, profileName, importDraft });
   window.addEventListener('focus', () => checkProfile());

@@ -2,7 +2,9 @@
 
 面向 DBX 的通用 Redis Protobuf 只读解码插件。导入自己的 `.proto` 文件，选择消息类型后，可在 Redis 值详情直接查看 JSON，也可在独立工作台粘贴字节或读取二进制文件试解码。
 
-当前版本 [v0.2.1](https://github.com/Q28/dbx-redis-protobuf/releases/tag/v0.2.1) 提供 Windows x64、macOS Apple Silicon 和 macOS Intel x64 三种安装包。发布者为 `q28`，插件 ID 为 `io.github.q28.redis-protobuf`。GitHub Release 提供未签名审核包，日常使用请从 DBX 插件中心安装已签名版本。
+当前开发版本为 **v0.3.0（未发布）**，在 `dev` 分支新增 Windows ARM64、Linux x64 和 Linux ARM64 构建目标。已发布的 [v0.2.1](https://github.com/Q28/dbx-redis-protobuf/releases/tag/v0.2.1) 提供 Windows x64、macOS Apple Silicon 和 macOS Intel x64 三种安装包。
+
+发布者为 `q28`，插件 ID 为 `io.github.q28.redis-protobuf`。GitHub Release 提供未签名审核包，日常使用请从 DBX 插件中心安装已签名版本。
 
 [发布历史与升级说明](CHANGELOG.md) · [验证记录](VALIDATION.md)
 
@@ -34,7 +36,8 @@ Manifest 声明 DBX >=0.6.55；还需要宿主实际提供 Redis Plugin Decode �
 所有 Redis Protobuf 视图共用一个生效配置。顶部 Redis 状态栏显示生效配置，试解码按钮旁显示工作台使用的配置和消息类型。切换下拉框只载入待编辑配置，不影响 Redis。插件不会根据 Key 猜测类型，也不会回写 Redis。
 
 - 使用「新建」从空白开始，或通过「更多」复制当前编辑内容、重命名、导入、导出或删除配置。名称不能重复，删除生效项前需先启用另一套配置。
-- 修改生效配置后点击「保存」会同步更新 Redis 使用的配置。编辑其他配置时，「保存」只保存内容，「保存并启用」会切换生效项。未修改的其他配置可直接点击「启用此配置」。
+- 修改生效配置后点击「保存」会同步更新 Redis 使用的配置。编辑其他配置时，「保存」只保存内容。「保存并启用」或「启用此配置」在切换前显示当前生效项、目标配置全名、消息类型和文件数。确认后所有 Redis 详情共用新配置。
+- 「预览导入」会显示同名配置的原名和自动分配的新名称。取消可返回修改 JSON，确认后只创建草稿，已有配置和 Redis 生效项保持不变。
 - 多个窗口共用同一插件后端时，如果其他窗口修改了正在编辑的配置或 Redis 生效项，当前窗口会保留草稿并暂停保存。选择「重新载入」可读取最新内容。若要保留修改，先选「复制为新草稿」，再点「保存」，Redis 仍使用原生效项。
 - 首次读取配置失败时，仍可编辑和试解码，保存按钮暂时禁用。点击「重新加载配置」重试。已编辑的内容会保留为新草稿，重名时自动添加数字后缀。没有修改时直接载入生效配置。
 - 「放弃修改」恢复正在编辑的配置。「更多」中的「返回生效配置」会切回 Redis 使用的配置。存在未保存修改时会先请求确认。
@@ -44,11 +47,13 @@ Manifest 声明 DBX >=0.6.55；还需要宿主实际提供 Redis Plugin Decode �
 
 ## 工作台快捷操作
 
+- 编译错误带有文件路径、行号和列号时，点击「定位错误」会打开草稿中的对应文件并定位光标。缺少依赖时会定位到引用它的 `import`，不会改写路径或保存文件。
+
 - 点击顶部「Schema」折叠或展开配置面板。窄窗口中用它切换配置和试解码视图。
 - 搜索消息类型支持部分名称和大小写混合输入。搜索只筛选列表，提示中会显示试解码仍使用的类型。点击候选项或在仅剩一个匹配项时按 Enter 切换。重复选中当前类型会保留解码结果和搜索位置。将配置改回已保存的内容后，未保存提示会消失。
 - 用「输入编码」指定如何读取现有文本。用「转换为」在 Hex、Base64、JSON 字节数组、十进制字节列表之间转换，原始字节和解码结果保持不变。转换失败保留原文和编码。数组和十进制列表输出 0–255 的无符号字节。
 - 按 Ctrl + Enter 试解码。窄窗口中，结果被遮挡时会自动滚动到 JSON 正文，失败时回到输入区。修改输入会清除旧结果和提示。保存或启用相同解码参数时保留结果。
-- JSON 支持逐个折叠对象和数组、整体折叠和展开。按 Ctrl + F 搜索结果，Enter 和 Shift + Enter 跳转到下一个或上一个匹配行。macOS 可用 Command 替代 Ctrl。
+- JSON 支持逐个折叠对象和数组、整体折叠和展开。按 Ctrl + F 搜索，Enter 和 Shift + Enter 逐处前后跳转。搜索 `XYZ XYZ` 中的 `XYZ` 时，`1/2 处 · 1 行` 表示两处匹配在同一行，当前高亮第一处。macOS 可用 Command 替代 Ctrl。
 - 点击结果区右上角的最大化按钮，让 JSON 占满工作台。再次点击或按 Esc 还原，保留搜索和折叠状态。
 - 右键点击字段或点击行号旁的「⋯」，可复制值、字段名、路径（如 `batteries[0].soc`）或完整节点 JSON。复制字符串值时不带引号，复制节点时保留 JSON 格式。数组元素没有字段名，可复制含下标的路径。
 - 「复制 JSON」包含折叠和视口外的全部内容。复制完整 JSON、节点或配置时优先保留缩进。若宿主的 UTF-8 请求超过 2 MiB，会尝试紧凑格式并提示；仍超限时停止复制，不截断数据。空字符串可用「复制节点 JSON」复制为 `""`。
@@ -96,21 +101,24 @@ Hex 支持连续字节、`0x` 前缀，以及空白、逗号、冒号或短横�
 
 ### 选择安装包
 
-三个平台共用插件 ID、配置格式和解码逻辑。每个包只包含对应平台的后端，文件名以目标平台结尾。
+以下是开发分支的构建目标。六个目标共用插件 ID、配置格式和解码逻辑。每个包只包含对应平台的后端，按 DBX 运行架构选择。
 
 | DBX 运行平台 | 安装包文件名后缀 |
 | --- | --- |
 | Windows x64 | `-windows-x64.dbxp` |
+| Windows ARM64 | `-windows-arm64.dbxp` |
 | macOS Apple Silicon（M 系列原生版） | `-darwin-arm64.dbxp` |
 | macOS Intel x64 | `-darwin-x64.dbxp` |
+| Linux x64 | `-linux-x64.dbxp` |
+| Linux ARM64 | `-linux-arm64.dbxp` |
 
-在目标平台使用对应架构的 Node.js 和 Go。DBX CLI 0.1.10 会按宿主平台打包，在 Windows 上交叉编译 Go 后端只能检查构建结果。macOS 原生打包和运行需要对应架构的 Mac 或 CI runner。
+DBX CLI 0.1.10 按宿主平台打包，需在对应系统和架构上使用原生 Node.js 和 Go。交叉编译可检查后端，但完整打包仍需目标宿主或对应的 CI runner。Linux 使用 GNU 版 CLI，安装包校验需要 `unzip`。
 
 ### 本地构建
 
-macOS 请先安装对应架构的 Go。Windows x64 可先运行 `npm run setup:go`，将经 SHA-256 校验的 Go 1.27.4 解压到项目的 `.tools/`，不修改系统 PATH。测试与构建优先使用本地 `.tools/go`，否则使用 PATH 中的 Go。
+macOS 和 Linux 请先安装对应架构的 Go。Windows x64 和 ARM64 可先运行 `npm run setup:go`，将经 SHA-256 校验的 Go 1.27.4 解压到项目的 `.tools/`，不修改系统 PATH。测试与构建优先使用本地 `.tools/go`，否则使用 PATH 中的 Go。
 
-在本目录执行以下命令。macOS 首次运行 UI 测试前，请在 `npm ci` 后执行 `npx playwright install chromium --only-shell`。
+在本目录执行以下命令。首次运行 UI 测试前，macOS 请在 `npm ci` 后执行 `npx playwright install chromium --only-shell`，Ubuntu 可执行 `npx playwright install --with-deps chromium --only-shell`。
 
 ```sh
 npm ci
@@ -167,16 +175,22 @@ npm run dev
 
 测试报告和验证边界见 [VALIDATION.md](VALIDATION.md)。测试截图位于 test-results，不参与发布。
 
+## 开发分支与发布流程
+
+日常开发和回归测试在 `dev` 分支进行。准备发布时，将通过检查的 `dev` 合并到 `main`，核对版本、发布历史及合并后的 CI 结果。只在已核对的 `main` 提交上创建版本标签并发布 GitHub Release。发布工作流会检查标签提交是否已进入 `main`。
+
+发布工作流完成后，逐个平台核对安装包、大小和 SHA-256。将所有目标放入同一份 `candidates/<插件 ID>.json`，向 dbx-store 提交一个审核 PR，交由商店维护者签名。下一轮开发先将 `main` 的发布改动同步回 `dev`。
+
 ## 官方商店发布前
 
 1. 确定稳定插件 ID 和 publisher，同步 manifest.json、backend/main.go 及 workbench contribution ID。
 2. 将 source 和 homepage 指向公开源码仓库，在商店候选信息中填写许可证 `Apache-2.0`。
 3. 在目标 DBX 版本安装最终候选包，使用测试 Redis 验证 String 及需要支持的集合成员详情。
-4. 运行 `npm run release:check` 核对正式身份、版本和源码地址。在三个目标平台分别从干净提交执行 `npm run package` 和 `npm run release:check -- --artifact --smoke`。校验覆盖元数据、清单、UI、后端构建提交和系统架构。`--smoke` 会启动刚构建的后端，使用临时配置完成初始化和 Redis 值解码，无需连接 Redis。发布时另检查 Release 标签、触发提交及检出提交是否一致。
-5. 向插件自己的 GitHub Release 上传未签名 .dbxp、.artifact.json 和汇总 release-candidates.json。
+4. 运行 `npm run release:check` 核对正式身份、版本和源码地址。各目标平台分别从干净提交执行 `npm run package` 和 `npm run release:check -- --artifact --smoke`。校验覆盖元数据、清单、UI、后端构建提交和系统架构。`--smoke` 会启动刚构建的后端，使用临时配置完成初始化和 Redis 值解码，无需连接 Redis。发布时另检查 Release 标签、触发提交及检出提交是否一致。
+5. 确认 GitHub Release 已包含各平台的未签名 `.dbxp` 和汇总的 `release-candidates.json`。将清单中的相对文件名解析为本版本的完整 HTTPS 下载地址，逐包核对摘要和大小。
 6. 按 dbx-store 的贡献指南提交候选信息，等待维护者审核和仓库签名。
 
-[日常检查](.github/workflows/check.yml)和[发布工作流](.github/workflows/plugin-release.yml)共用[平台清单](scripts/check-release.mjs)，可用 `npm run release:check -- --matrix` 查看。推送和 PR 只做构建与验证。发布工作流调用固定提交的 DBX CLI 0.1.10 复用工作流，将三个目标汇总到同一份 `release-candidates.json`。
+[日常检查](.github/workflows/check.yml)和[发布工作流](.github/workflows/plugin-release.yml)共用[平台清单](scripts/check-release.mjs)，可用 `npm run release:check -- --matrix` 查看。推送和 PR 只做构建与验证。发布工作流调用固定提交的 DBX CLI 0.1.10 复用工作流，汇总所有目标的候选信息。
 
 源码清单中的 `bin/dbx-plugin-redis-protobuf` 是通用入口。[DBX CLI 打包时](https://github.com/t8y2/dbx/blob/333a92a09d5b3f17d3fc8447541b7147b6030de2/plugins/sdk/cli/src/lib.rs#L1023-L1026)根据 `dbx-plugin.toml` 写入 `bin/<目标平台>/dbx-plugin-redis-protobuf`，仅 Windows 追加 `.exe`。
 

@@ -706,9 +706,38 @@ dialog textarea {
   height: 48vh;
   resize: none;
   white-space: pre;
+  tab-size: 8;
+  line-height: 1.5;
+}
+.locate {
+  align-self: flex-start;
+  height: 26px;
+  font-size: 12px;
+  color: var(--accent);
+  background: var(--tint);
 }
 #transfer {
   width: min(580px, 92vw);
+}
+#profilePreview {
+  display: grid;
+  grid-template-columns: minmax(68px, 30%) minmax(0, 1fr);
+  gap: 8px 12px;
+  padding: 12px;
+  background: var(--bg);
+  border-radius: 8px;
+}
+#profilePreview dt {
+  color: var(--muted);
+}
+#profilePreview dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#previewName {
+  color: var(--accent);
+  font-weight: 600;
 }
 #chooseProfile {
   margin-top: 8px;

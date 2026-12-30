@@ -36,6 +36,13 @@ workbenchTest(
       { title: 'A' },
     );
     await click('activate');
+    assert.equal(await page.locator('#previewActive').textContent(), 'Default');
+    assert.equal(await page.locator('#previewName').textContent(), 'Person');
+    assert.equal(await page.locator('#previewType').textContent(), 'sample.Person');
+    await page.locator('#question button[value=cancel]').click();
+    assert.equal((await rpc('protobuf/config/get', {})).activeName, 'Default');
+    await click('activate');
+    await click('confirm');
     assert.match(await page.locator('#output').textContent(), /"id"/);
     assert.deepEqual(await redisValue(), { id: 1 });
     assert.equal(await page.locator('#deleteProfile').isDisabled(), true);
@@ -48,6 +55,9 @@ workbenchTest(
     await click('rename');
     const longName = '😀'.repeat(80);
     await page.locator('#profileName').fill(longName);
+    await click('save');
+    assert.equal(await page.locator('#previewName').textContent(), longName);
+    await page.locator('#question button[value=cancel]').click();
     await click('saveOnly');
     assert.equal(await page.locator('#profileSelect').inputValue(), longName);
     await click('rename');

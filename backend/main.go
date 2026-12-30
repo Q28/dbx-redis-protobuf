@@ -13,7 +13,7 @@ import (
 )
 
 const pluginID = "io.github.q28.redis-protobuf"
-const pluginVersion = "0.2.1"
+const pluginVersion = "0.3.0"
 const redisDecodeMethod = "redis/codec/decode"
 
 // 与随插件分发的 DBX Go SDK 中 maxJSONBytes 一致，限制整条 JSON-RPC 消息。
