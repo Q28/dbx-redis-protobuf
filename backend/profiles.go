@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,10 +28,42 @@ type profileStore struct {
 }
 
 type profileRequest struct {
-	Name         string `json:"name"`
-	OriginalName string `json:"originalName"`
-	Config       Config `json:"config"`
-	Activate     bool   `json:"activate"`
+	Name         string       `json:"name"`
+	OriginalName string       `json:"originalName"`
+	Config       Config       `json:"config"`
+	Activate     bool         `json:"activate"`
+	Base         *profileBase `json:"base,omitempty"`
+	StateOnly    bool         `json:"stateOnly,omitempty"`
+}
+
+// 只比较本窗口读取的两套配置，其他配置的增删不阻断保存。
+type profileBase struct {
+	Edited string `json:"edited"`
+	Active string `json:"active"`
+}
+
+func (s profileStore) base(name string) (profileBase, error) {
+	tag := func(key string) (string, error) {
+		config := s.Profiles[key]
+		if config == nil {
+			return "", nil
+		}
+		// 配置名也参与比较，启用内容相同的另一套配置仍然属于切换。
+		data, err := json.Marshal(config)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("%s:%x", key, sha256.Sum256(data)), nil
+	}
+	active, err := tag(s.Active)
+	if err != nil {
+		return profileBase{}, err
+	}
+	edited := active
+	if name != s.Active {
+		edited, err = tag(name)
+	}
+	return profileBase{Edited: edited, Active: active}, err
 }
 
 func validName(name string) bool {
@@ -132,11 +165,15 @@ func (p *plugin) persist(store profileStore, compiled *compiledSchema) error {
 	return nil
 }
 
-func profileView(store profileStore, name string, compiled *compiledSchema) map[string]any {
-	config := store.Profiles[name]
+func profileView(store profileStore, name string, compiled *compiledSchema) (map[string]any, error) {
+	base, err := store.base(name)
+	if err != nil {
+		return nil, err
+	}
 	view := map[string]any{
 		"configured": store.Active != "", "activeName": store.Active,
-		"names": slices.Sorted(maps.Keys(store.Profiles)), "name": name, "config": config, "warning": "",
+		"names": slices.Sorted(maps.Keys(store.Profiles)), "name": name, "base": base, "warning": "",
+		"config": store.Profiles[name],
 	}
 	if compiled != nil {
 		view["messageTypes"] = compiled.names
@@ -145,17 +182,23 @@ func profileView(store profileStore, name string, compiled *compiledSchema) map[
 	if active := store.Profiles[store.Active]; active != nil {
 		view["activeMessageType"] = active.MessageType
 	}
-	return view
+	return view, nil
 }
 
-func (p *plugin) getProfile(name string) (any, error) {
+func (p *plugin) getProfile(name string, stateOnly bool) (any, error) {
 	p.mu.RLock()
 	store, compiled, loadError := p.store, p.compiled, p.loadError
 	p.mu.RUnlock()
-	if loadError != nil {
-		view := profileView(store, "", nil)
-		view["warning"] = loadError.Error()
-		return view, nil
+	if loadError != nil || stateOnly {
+		// 窗口恢复焦点时只返回状态，即使编辑项已删除也能提示冲突。
+		view, err := profileView(store, name, nil)
+		if stateOnly {
+			delete(view, "config")
+		}
+		if err == nil && loadError != nil {
+			view["warning"] = loadError.Error()
+		}
+		return view, err
 	}
 	if name == "" {
 		name = store.Active
@@ -171,7 +214,7 @@ func (p *plugin) getProfile(name string) (any, error) {
 			return nil, err
 		}
 	}
-	return profileView(store, name, compiled), nil
+	return profileView(store, name, compiled)
 }
 
 // 旧版保存接口继续更新当前生效项，首次保存使用默认名称。
@@ -191,6 +234,20 @@ func (p *plugin) changeProfile(method string, request profileRequest, compiled *
 			return nil, p.loadError
 		}
 		next = profileStore{Version: 2, Profiles: make(map[string]*Config)}
+	}
+	// 1.1 工作台提交读取时的基线。在写锁内同时校验内容和生效项，兼容旧版无基线的调用。
+	if request.Base != nil {
+		edited := request.Name
+		if method == "protobuf/profile/save" {
+			edited = request.OriginalName
+		}
+		base, err := next.base(edited)
+		if err != nil {
+			return nil, err
+		}
+		if *request.Base != base {
+			return nil, errors.New("PROFILE_CONFLICT: the edited or active profile changed in another window")
+		}
 	}
 	next.Profiles = maps.Clone(next.Profiles)
 	name := request.Name
@@ -215,14 +272,17 @@ func (p *plugin) changeProfile(method string, request profileRequest, compiled *
 		if existing != nil && name != old {
 			return nil, errors.New("PROFILE_EXISTS: name already in use")
 		}
-		if !request.Activate && (next.Active == "" || old == next.Active) {
+		// 1.2 首次保存和旧接口更新生效项都要显式启用。已校验基线的工作台可直接保存生效项。
+		editingActive := old != "" && old == next.Active
+		requiresActivation := next.Active == "" || (editingActive && request.Base == nil)
+		if requiresActivation && !request.Activate {
 			return nil, errors.New("PROFILE_ACTIVE: use save and activate for this profile")
 		}
 		if old != "" {
 			delete(next.Profiles, old)
 		}
 		next.Profiles[name] = &request.Config
-		if request.Activate {
+		if request.Activate || editingActive {
 			next.Active, activeCompiled = name, compiled
 		}
 	case "protobuf/profile/activate":
@@ -251,5 +311,5 @@ func (p *plugin) changeProfile(method string, request profileRequest, compiled *
 	if err := p.persist(next, activeCompiled); err != nil {
 		return nil, err
 	}
-	return profileView(next, name, compiled), nil
+	return profileView(next, name, compiled)
 }

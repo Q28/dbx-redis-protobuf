@@ -198,6 +198,14 @@ header {
 }
 #profileActions {
   margin-left: auto;
+  justify-content: flex-end;
+}
+#help {
+  padding: 5px 6px;
+}
+#help svg {
+  width: 18px;
+  height: 18px;
 }
 .more {
   position: relative;
@@ -249,6 +257,18 @@ hr {
   gap: 12px;
   color: var(--muted);
   font-size: 12px;
+}
+:is(#conflict, #loadError) {
+  flex-wrap: wrap;
+  margin: 0 12px 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--warn);
+  border-radius: 8px;
+  color: var(--warn);
+  background: var(--panel);
+}
+:is(#conflict, #loadError) span {
+  flex: 1 1 260px;
 }
 #togglePanel {
   height: 28px;
@@ -510,7 +530,7 @@ kbd {
 #workspace.maximized {
   min-height: 0;
 }
-.maximized :is(header, .info, #panel, .input) {
+.maximized :is(header, .info, #conflict, #loadError, #panel, .input) {
   display: none;
 }
 #workspace.maximized #layout {
@@ -693,7 +713,145 @@ dialog textarea {
 #chooseProfile {
   margin-top: 8px;
 }
+#guidance {
+  width: min(584px, 94vw);
+  padding: 0;
+  overflow: hidden;
+  box-shadow: 0 16px 52px #071b332b;
+}
+#guidance[open] {
+  display: flex;
+  flex-direction: column;
+}
+#guidance .bar,
+#guidance .actions {
+  flex: none;
+  padding: 12px 22px;
+}
+#guidance .bar {
+  border-bottom: 1px solid var(--line);
+}
+#guidance .bar > svg {
+  color: var(--accent);
+  width: 20px;
+  height: 20px;
+}
+#helpTitle {
+  font-size: 16px;
+}
+#guidance .plain {
+  width: 32px;
+  margin-left: auto;
+  margin-right: -6px;
+}
+#guidance .plain svg {
+  width: 20px;
+  height: 20px;
+}
+#helpBody {
+  padding: 18px 22px 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+#helpBody:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+#helpBody ol {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 18px;
+}
+#helpBody li {
+  position: relative;
+  padding-left: 36px;
+}
+#helpBody li + li {
+  margin-top: 14px;
+}
+#helpBody li::before {
+  content: counter(list-item);
+  position: absolute;
+  left: 0;
+  width: 24px;
+  line-height: 24px;
+  font-weight: 650;
+  text-align: center;
+  color: var(--accent);
+  background: var(--tint);
+  border-radius: 50%;
+}
+#helpBody h3 {
+  margin: 0 0 4px;
+  font-size: 14px;
+  line-height: 24px;
+  font-weight: 650;
+}
+#helpBody p {
+  line-height: 1.65;
+  margin: 0;
+}
+#helpBody details + details {
+  border-top: 1px solid var(--line);
+}
+#helpBody summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 4px 10px 0;
+  cursor: pointer;
+  font-weight: 500;
+}
+#helpBody summary::after {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+#helpBody summary:hover,
+#helpBody details[open] summary {
+  color: var(--accent);
+}
+#helpBody details[open] summary::after {
+  transform: rotate(225deg);
+  border-color: currentColor;
+}
+#helpBody details p {
+  margin: 0 14px 10px 0;
+}
+#guidance .actions {
+  border-top: 1px solid var(--line);
+  margin: 0;
+  flex-wrap: nowrap;
+}
+#guidance .primary {
+  min-width: 72px;
+  margin-left: auto;
+}
+.shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.shortcuts > span {
+  white-space: nowrap;
+}
+.shortcuts kbd {
+  margin-right: 3px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--text);
+}
 @media (max-width: 990px) {
+  #help span {
+    display: none;
+  }
   .brand h1 {
     display: none;
   }
@@ -719,6 +877,11 @@ dialog textarea {
   }
 }
 @media (max-width: 740px) {
+  #guidance .bar,
+  #guidance .actions,
+  #helpBody {
+    padding-inline: 15px;
+  }
   #layout {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -792,5 +955,26 @@ dialog textarea {
   }
   #panel section {
     padding: 12px;
+  }
+}
+@media (max-width: 560px) {
+  header {
+    position: relative;
+  }
+  header:has(#discard:not([hidden])) .profile {
+    flex-basis: 100%;
+    margin-right: 42px;
+  }
+  #profileActions:has(#discard:not([hidden])) #help {
+    position: absolute;
+    top: 9px;
+    right: 9px;
+  }
+  #profileActions:has(#discard:not([hidden])) #newProfile svg {
+    display: none;
+  }
+  #profileActions > button:not(#help),
+  #profileActions #more {
+    padding-inline: 5px;
   }
 }

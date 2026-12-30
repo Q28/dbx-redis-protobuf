@@ -37,6 +37,15 @@ test('hex accepts complete groups and rejects missing digits or separators', () 
   ])
     assert.throws(() => parse(text, 'hex'), /HEX:/);
 });
+test('decimal byte lists allow whitespace but never skip empty comma-separated items', () => {
+  for (const text of ['8 1', ' 8, 1 ', '8 ，1', '8\n\t1', '8\r\n,\n 1'])
+    assert.deepEqual([...parse(text, 'decimal')], [8, 1]);
+  assert.deepEqual([...parse('-128，-1 0, 255', 'decimal')], [128, 255, 0, 255]);
+  for (const text of [',8', '8，', '8,,1', '8， ，1', ',,,', '8,\n，1', ',8,1,']) {
+    assert.throws(() => parse(text, 'decimal'), /DECIMAL:/);
+    assert.throws(() => convert(text, 'decimal', 'hex'), /DECIMAL:/);
+  }
+});
 test('all input encodings preserve original bytes', () => {
   for (const [text, mode] of [
     ['00 ff 80', 'hex'],
@@ -65,7 +74,12 @@ test('invalid input is rejected instead of silently coerced', () => {
     assert.throws(() => parse(text, mode));
 });
 test('empty input is an empty protobuf message', () => {
-  for (const mode of ['base64', 'hex', 'decimal']) assert.equal(parse('', mode).length, 0);
+  for (const mode of ['base64', 'hex', 'decimal', 'json']) {
+    assert.equal(parse('', mode).length, 0);
+    assert.equal(parse('  \n ', mode).length, 0);
+    assert.equal(convert('', mode, 'json'), '[]');
+  }
+  assert.throws(() => parse('{', 'json'), SyntaxError);
   assert.equal(parse('[]', 'json').length, 0);
 });
 test('payload bounds apply to every encoding', () =>

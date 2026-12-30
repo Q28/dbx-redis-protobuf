@@ -167,9 +167,10 @@ func decodeBase64(value string) ([]byte, error) {
 }
 
 type decodeInfo struct {
-	wrapped     bool
-	hasUnknown  bool
-	onlyUnknown bool
+	wrapped            bool
+	hasTopLevelUnknown bool
+	hasNestedUnknown   bool
+	onlyUnknown        bool
 }
 
 func decodeValue(raw []byte, config Config, compiled *compiledSchema) (any, decodeInfo, error) {
@@ -188,11 +189,15 @@ func decodeValue(raw []byte, config Config, compiled *compiledSchema) (any, deco
 	if err := (proto.UnmarshalOptions{RecursionLimit: maxMessageDepth, Resolver: compiled.types}).Unmarshal(payload, message); err != nil {
 		return nil, decodeInfo{}, errors.New("PROTOBUF_DECODE: bytes do not match a valid message for the selected schema")
 	}
-	// Any.value 在外层仅为 bytes，生成 JSON 前需按相同规则检查其中的消息。
-	if compiled.messages[anyTypeName] != nil {
-		if err := compiled.validateEmbedded(message, maxMessageDepth); err != nil {
-			return nil, decodeInfo{}, err
-		}
+	// 2. 仅用顶层未知字段的原始字节数判断是否完全不匹配，保留显式零值和已知的父消息。
+	unknownBytes := len(message.GetUnknown())
+	info := decodeInfo{
+		wrapped:            wrapped,
+		hasTopLevelUnknown: unknownBytes > 0,
+		onlyUnknown:        unknownBytes > 0 && unknownBytes == len(payload),
+	}
+	if err := compiled.validateEmbedded(message, maxMessageDepth, &info); err != nil {
+		return nil, decodeInfo{}, err
 	}
 	// 3. 标准 ProtoJSON 保留 enum、bytes 和 oneof 语义，64 位整数输出为字符串。
 	encoded, err := (protojson.MarshalOptions{UseProtoNames: true, EmitDefaultValues: config.EmitDefaults, Resolver: compiled.types}).Marshal(message)
@@ -208,11 +213,5 @@ func decodeValue(raw []byte, config Config, compiled *compiledSchema) (any, deco
 	if err := decoder.Decode(&value); err != nil {
 		return nil, decodeInfo{}, err
 	}
-	// 4. 未知字段保留完整的顶层编码。比较解包后的字节数，避免把显式编码的零值误判为缺失。
-	unknownBytes := len(message.GetUnknown())
-	return value, decodeInfo{
-		wrapped:     wrapped,
-		hasUnknown:  unknownBytes > 0,
-		onlyUnknown: unknownBytes > 0 && unknownBytes == len(payload),
-	}, nil
+	return value, info, nil
 }

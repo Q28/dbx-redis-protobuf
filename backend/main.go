@@ -13,8 +13,11 @@ import (
 )
 
 const pluginID = "io.github.q28.redis-protobuf"
-const pluginVersion = "0.2.0"
+const pluginVersion = "0.2.1"
 const redisDecodeMethod = "redis/codec/decode"
+
+// 与随插件分发的 DBX Go SDK 中 maxJSONBytes 一致，限制整条 JSON-RPC 消息。
+const maxResponseBytes = 8 * 1024 * 1024
 
 // Redis 详情直接展示 RPC 错误且不传界面语言。保留错误码，工作台继续自行本地化。
 var redisErrorMessages = map[string]string{
@@ -32,6 +35,7 @@ var redisErrorMessages = map[string]string{
 	"PROTOBUF_UNKNOWN_ONLY": "所有顶层字段均未识别，请核对生效配置的 Schema 和消息类型。",
 	"PROTOBUF_JSON":         "无法生成 JSON，请检查消息类型和嵌套消息。",
 	"OUTPUT_LIMIT":          "解码结果超过 2 MiB。",
+	"RESPONSE_LIMIT":        "转义后的解码响应超过 8 MiB，请缩小输入或关闭默认值输出。",
 }
 
 func rpcError(method, message string) *sdk.PluginError {
@@ -55,7 +59,7 @@ type plugin struct {
 	uploads   decodeUploads
 }
 
-func (p *plugin) Handle(_ sdk.RequestContext, method string, params json.RawMessage, _ *sdk.Emitter) (any, *sdk.PluginError) {
+func (p *plugin) Handle(ctx sdk.RequestContext, method string, params json.RawMessage, _ *sdk.Emitter) (any, *sdk.PluginError) {
 	switch method {
 	case "protobuf/profile/save", "protobuf/profile/activate", "protobuf/profile/delete", "protobuf/config/get", "protobuf/schema/inspect", "protobuf/config/save",
 		"protobuf/decode/chunk", "protobuf/decode/cancel", "protobuf/decode", redisDecodeMethod:
@@ -73,6 +77,16 @@ func (p *plugin) Handle(_ sdk.RequestContext, method string, params json.RawMess
 	if err != nil {
 		return nil, rpcError(method, err.Error())
 	}
+	// 3. SDK 的 json.Marshal 会转义 &、<、>。必须在交给 SDK 前将超限响应换成可发送的错误。
+	if method == "protobuf/decode" || method == redisDecodeMethod {
+		response, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": ctx.RequestID, "result": result})
+		if err != nil {
+			return nil, rpcError(method, "PROTOBUF_JSON: cannot encode the RPC response")
+		}
+		if len(response) > maxResponseBytes {
+			return nil, rpcError(method, "RESPONSE_LIMIT: escaped response exceeds 8 MiB; reduce input or disable default values")
+		}
+	}
 	return result, nil
 }
 
@@ -85,7 +99,7 @@ func (p *plugin) handle(method string, params json.RawMessage) (any, error) {
 			return nil, errors.New("PARAMS: invalid profile request")
 		}
 		if method == "protobuf/config/get" {
-			return p.getProfile(request.Name)
+			return p.getProfile(request.Name, request.StateOnly)
 		}
 		var compiled *compiledSchema
 		if method == "protobuf/profile/save" {
@@ -146,11 +160,15 @@ func (p *plugin) handle(method string, params json.RawMessage) (any, error) {
 			RawBase64 *string `json:"rawBase64"`
 			UploadID  string  `json:"uploadId"`
 		}
-		if json.Unmarshal(params, &request) != nil || (request.RawBase64 == nil) == (request.UploadID == "") {
+		parseErr := json.Unmarshal(params, &request)
+		// 空字符串代表零字节载荷，仍视为显式提供的输入。
+		hasInlineInput := request.RawBase64 != nil
+		hasUpload := request.UploadID != ""
+		if parseErr != nil || hasInlineInput == hasUpload {
 			return nil, errors.New("PARAMS: provide either rawBase64 or uploadId")
 		}
 		var raw []byte
-		if request.UploadID != "" {
+		if hasUpload {
 			upload := p.uploads.remove(request.UploadID)
 			if upload == nil || len(upload.data) != upload.total {
 				return nil, errors.New("UPLOAD: incomplete or expired input, retry decoding")
@@ -171,7 +189,11 @@ func (p *plugin) handle(method string, params json.RawMessage) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"format": "json", "value": value, "wrapped": info.wrapped, "inputBytes": len(raw), "hasUnknownFields": info.hasUnknown}, nil
+		return map[string]any{
+			"format": "json", "value": value, "wrapped": info.wrapped, "inputBytes": len(raw),
+			"hasUnknownFields":         info.hasTopLevelUnknown || info.hasNestedUnknown,
+			"hasTopLevelUnknownFields": info.hasTopLevelUnknown, "hasNestedUnknownFields": info.hasNestedUnknown,
+		}, nil
 	case redisDecodeMethod:
 		var request struct {
 			CodecID   string  `json:"codecId"`

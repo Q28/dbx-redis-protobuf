@@ -16,6 +16,7 @@
   }
   function parse(text, encoding) {
     const source = text.trim();
+    if (!source && encoding === 'json') return new Uint8Array();
     if (source.length > MAX_BYTES * 6 + 1024)
       throw new Error('INPUT_LIMIT: input text is too large');
     let bytes;
@@ -25,9 +26,12 @@
       else if (value && value.$class === '[B') bytes = fromArray(value.$values);
       else throw new Error('BYTE_ARRAY: expected an array or {"$class":"[B","$values":[…]}');
     } else if (encoding === 'decimal') {
-      const parts = source ? source.split(/[\s,，]+/).filter(Boolean) : [];
+      // 一个逗号可带两侧空白。保留首尾和连续逗号产生的空项，交给整数校验拒绝。
+      const parts = source ? source.split(/\s*[,，]\s*|\s+/) : [];
       if (!parts.every((value) => /^-?\d+$/.test(value)))
-        throw new Error('DECIMAL: invalid signed byte list');
+        throw new Error(
+          'DECIMAL: enter integers separated by spaces or commas without empty items',
+        );
       bytes = fromArray(parts.map(Number));
     } else if (encoding === 'hex') {
       // 只在完整的字节组之间接受分隔符，不能跨组拼接半个字节。

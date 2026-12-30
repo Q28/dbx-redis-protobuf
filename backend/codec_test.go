@@ -140,6 +140,49 @@ func TestRedisUnknownFieldBoundary(t *testing.T) {
 	}
 }
 
+func TestNestedUnknownFields(t *testing.T) {
+	config := Config{Version: 1, Wrapper: "auto", MessageType: "Parent", Files: map[string]string{
+		"parent.proto": `syntax="proto3";
+			message Parent {
+				Child child=1;
+				repeated Child children=2;
+				map<string, Child> labels=3;
+				oneof choice { Child chosen=4; }
+			}
+			message Child { int32 id=1; Child next=2; }`,
+	}}
+	p := newPlugin(t.TempDir())
+	profileRPC(t, p, "protobuf/config/save", config, "")
+	for _, tc := range []struct {
+		name        string
+		raw         []byte
+		nested, top bool
+	}{
+		{"empty child", []byte{10, 0}, false, false},
+		{"known zero", []byte{10, 2, 8, 0}, false, false},
+		{"child", []byte{10, 2, 24, 7}, true, false},
+		{"grandchild", []byte{10, 4, 18, 2, 24, 7}, true, false},
+		{"list", []byte{18, 2, 8, 1, 18, 2, 24, 7}, true, false},
+		{"map value", []byte{26, 7, 10, 1, 'k', 18, 2, 24, 7}, true, false},
+		{"oneof", []byte{34, 2, 24, 7}, true, false},
+		{"top and known child", []byte{40, 1, 10, 0}, false, true},
+		{"top and child", []byte{40, 1, 10, 2, 24, 7}, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := base64.StdEncoding.EncodeToString(tc.raw)
+			trial := profileRPC(t, p, "protobuf/decode", map[string]any{"config": config, "rawBase64": input}, "")
+			if trial["hasNestedUnknownFields"] != tc.nested || trial["hasTopLevelUnknownFields"] != tc.top || trial["hasUnknownFields"] != (tc.top || tc.nested) {
+				t.Fatalf("unexpected flags: %v", trial)
+			}
+			// 顶层已识别的父消息仍能在 Redis 详情展示，工作台提示不进入 Redis 返回值。
+			redis := profileRPC(t, p, redisDecodeMethod, map[string]string{"codecId": "protobuf", "rawBase64": input}, "")
+			if len(redis) != 2 || redis["format"] != "json" || redis["value"] == nil {
+				t.Fatalf("unexpected Redis result: %v", redis)
+			}
+		})
+	}
+}
+
 func TestRedisErrorLocalization(t *testing.T) {
 	p := newPlugin(t.TempDir())
 	check := func(data, prefix string) {

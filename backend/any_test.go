@@ -37,6 +37,15 @@ func TestAnyValidation(t *testing.T) {
 	}
 	p := newPlugin(t.TempDir())
 	profileRPC(t, p, "protobuf/config/save", config, "")
+	t.Run("unknown field inside Any", func(t *testing.T) {
+		raw := field(1, wrap(anyTypeName, wrap("Order", []byte{8, 42, 16, 7})))
+		result := profileRPC(t, p, "protobuf/decode", map[string]any{
+			"config": config, "rawBase64": base64.StdEncoding.EncodeToString(raw),
+		}, "")
+		if result["hasNestedUnknownFields"] != true || result["hasUnknownFields"] != true {
+			t.Fatalf("missing nested warning: %v", result)
+		}
+	})
 	for _, tc := range []struct {
 		name string
 		data []byte

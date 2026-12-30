@@ -12,12 +12,15 @@ const anyTypeName = "google.protobuf.Any"
 var errMessageDepth = errors.New("PROTOBUF_DECODE: message nesting exceeds 64 levels")
 
 // remaining 包含当前层。兄弟节点分别继承相同的剩余深度。
-func (c *compiledSchema) validateEmbedded(m protoreflect.Message, remaining int) error {
+func (c *compiledSchema) validateEmbedded(m protoreflect.Message, remaining int, info *decodeInfo) error {
 	if remaining <= 0 {
 		return errMessageDepth
 	}
+	if remaining < maxMessageDepth && len(m.GetUnknown()) > 0 {
+		info.hasNestedUnknown = true
+	}
 	if m.Descriptor().FullName() == anyTypeName {
-		return c.validateAny(m, remaining-1)
+		return c.validateAny(m, remaining-1, info)
 	}
 
 	// 1. 只遍历实际出现的消息字段，包括 oneof、列表和 map 的消息值。
@@ -29,24 +32,24 @@ func (c *compiledSchema) validateEmbedded(m protoreflect.Message, remaining int)
 		case fd.IsMap():
 			if fd.MapValue().Message() != nil {
 				v.Map().Range(func(_ protoreflect.MapKey, value protoreflect.Value) bool {
-					err = c.validateEmbedded(value.Message(), remaining-1)
+					err = c.validateEmbedded(value.Message(), remaining-1, info)
 					return err == nil
 				})
 			}
 		case fd.IsList():
 			list := v.List()
 			for i := 0; i < list.Len() && err == nil; i++ {
-				err = c.validateEmbedded(list.Get(i).Message(), remaining-1)
+				err = c.validateEmbedded(list.Get(i).Message(), remaining-1, info)
 			}
 		default:
-			err = c.validateEmbedded(v.Message(), remaining-1)
+			err = c.validateEmbedded(v.Message(), remaining-1, info)
 		}
 		return err == nil
 	})
 	return err
 }
 
-func (c *compiledSchema) validateAny(m protoreflect.Message, remaining int) error {
+func (c *compiledSchema) validateAny(m protoreflect.Message, remaining int, info *decodeInfo) error {
 	fields := m.Descriptor().Fields()
 	url, data := fields.ByNumber(1), fields.ByNumber(2)
 	if url == nil || data == nil || url.Kind() != protoreflect.StringKind || data.Kind() != protoreflect.BytesKind || url.IsList() || data.IsList() {
@@ -69,5 +72,5 @@ func (c *compiledSchema) validateAny(m protoreflect.Message, remaining int) erro
 	if err := opts.Unmarshal(m.Get(data).Bytes(), inner.Interface()); err != nil {
 		return errors.New("PROTOBUF_DECODE: invalid or incomplete Any message")
 	}
-	return c.validateEmbedded(inner, remaining)
+	return c.validateEmbedded(inner, remaining, info)
 }

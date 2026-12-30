@@ -15,7 +15,7 @@
         </div>
         <div class="profile">
           <select id="profileSelect" data-label="editing"></select>
-          <input id="profileName" data-label="profileName" maxlength="80" autocomplete="off" />
+          <input id="profileName" data-label="profileName" autocomplete="off" />
           <span id="draftState"></span>
         </div>
         <div class="actions" id="profileActions">
@@ -40,10 +40,21 @@
               <button id="importProfile" data-t="importProfile">导入配置</button>
               <button id="exportProfile" data-t="exportProfile">导出配置</button>
               <button id="deleteProfile" data-t="deleteProfile">删除配置</button>
-              <hr />
-              <button id="help" data-t="help">使用帮助</button>
             </div>
           </div>
+          <button
+            id="help"
+            class="plain"
+            data-label="help"
+            aria-haspopup="dialog"
+            aria-controls="guidance"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="9.5" />
+              <path d="M9 9a3 3 0 1 1 4.6 2.5c-1 .6-1.6 1-1.6 2.5M12 17h.01" />
+            </svg>
+            <span data-t="help">使用帮助</span>
+          </button>
         </div>
       </header>
       <div class="info">
@@ -53,6 +64,15 @@
         </button>
         <span id="active"></span>
         <span id="status" role="status"></span>
+      </div>
+      <div id="loadError" class="actions" hidden>
+        <span role="alert" data-t="loadFailed">配置加载失败，草稿已保留。重新加载后才能保存。</span>
+        <button id="retryLoad" data-t="retryLoad">重新加载配置</button>
+      </div>
+      <div id="conflict" class="actions" hidden>
+        <span role="alert" data-t="conflict">其他窗口已修改配置或切换生效项。当前草稿已保留。</span>
+        <button id="reloadLatest" data-t="reloadLatest">重新载入</button>
+        <button id="copyDraft" data-t="copyDraft">复制为新草稿</button>
       </div>
       <div id="layout">
         <aside id="panel" class="card">
@@ -141,10 +161,14 @@
             <div class="bar">
               <h2 data-t="payload">待解码字节</h2>
               <select id="encoding" data-label="encoding">
-                <option value="hex">Hex</option>
-                <option value="base64">Base64</option>
-                <option value="json" data-t="array">JSON 字节数组</option>
-                <option value="decimal" data-t="decimal">十进制字节列表</option>
+                <option value="hex" data-example="0A 02 48 69">Hex</option>
+                <option value="base64" data-example="CgJIaQ==">Base64</option>
+                <option value="json" data-example="[10, 2, 72, 105]" data-t="array">
+                  JSON 字节数组
+                </option>
+                <option value="decimal" data-example="10, 2, 72, 105" data-t="decimal">
+                  十进制字节列表
+                </option>
               </select>
               <select id="convert" data-label="convert">
                 <option value="" disabled selected data-t="convert">转换为…</option>
@@ -159,12 +183,7 @@
               </button>
               <input type="file" id="binary" hidden />
             </div>
-            <textarea
-              id="payload"
-              data-label="payload"
-              spellcheck="false"
-              placeholder="08 01"
-            ></textarea>
+            <textarea id="payload" data-label="payload" spellcheck="false"></textarea>
             <div class="bar execute">
               <button class="primary" id="decode" aria-keyshortcuts="Control+Enter Meta+Enter">
                 <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 4v16l13-8Z" /></svg>
@@ -228,28 +247,88 @@
       <textarea id="schema" data-label="source" spellcheck="false"></textarea>
       <p id="editorHint" role="status"></p>
     </dialog>
-    <dialog id="guidance">
-      <h2 data-t="help">使用帮助</h2>
-      <p data-t="scope">
-        选择配置只切换编辑内容。所有 Redis 详情共用一个生效项，切换后才能删除原配置。
-      </p>
-      <p data-t="footer">
-        保存并启用后，在 Redis 值详情的 Decode → Plugin 中选择
-        Protobuf。切换生效项后请在已有详情中重新选择解码器。
-      </p>
-      <p data-t="limit">
-        试解码使用当前编辑内容，不保存载荷。输入最多 2 MiB，空载荷按空消息处理。按 Ctrl + Enter
-        解码，Ctrl + F 搜索结果。
-      </p>
-      <p data-t="tools">
-        输入编码决定如何读取文本。「转换为」保留字节并转换文本。右键点击 JSON
-        字段或点击行号处的省略号可复制值、字段名、路径或节点。按 Esc 退出最大化。
-      </p>
-      <p data-t="integer">
-        64 位整数以字符串输出，bytes 使用 Base64，enum 使用名称。未知字段不出现在 JSON
-        中，解析成功仍需核对消息类型。
-      </p>
-      <button value="close" data-t="close">关闭</button>
+    <dialog id="guidance" aria-labelledby="helpTitle">
+      <div class="bar">
+        <svg aria-hidden="true" viewBox="0 0 24 24">
+          <path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14" />
+        </svg>
+        <h2 id="helpTitle" data-t="help">使用帮助</h2>
+        <button class="plain" value="close" data-label="close" autofocus>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" /></svg>
+        </button>
+      </div>
+      <div id="helpBody" tabindex="0" role="region" aria-labelledby="helpTitle">
+        <ol>
+          <li>
+            <h3 data-t="helpSchema">导入文件，选择消息类型</h3>
+            <p data-t="helpSchemaText">
+              在 Schema 面板导入 .proto，选择与 Redis 值对应的消息类型。文件依赖其他 .proto
+              时，点击「目录」导入整个文件夹，保留相对路径。
+            </p>
+          </li>
+          <li>
+            <h3 data-t="helpTrial">用样本试解码</h3>
+            <p data-t="helpTrialText">
+              选择输入编码后粘贴数据，或点击「读取二进制」，再点「试解码」。试解码使用当前草稿，不保存输入，也不修改
+              Redis。
+            </p>
+          </li>
+          <li>
+            <h3 data-t="helpRedis">在 Redis 详情中查看 JSON</h3>
+            <p data-t="helpRedisText">
+              首次配置时点击「保存并启用」。打开 Redis 值详情，在「解码 → 插件」中选择 Redis
+              Protobuf Decoder。切换生效配置后，请在已打开的详情中重新选择解码器。
+            </p>
+          </li>
+        </ol>
+        <h3 data-t="helpFaq">常见问题</h3>
+        <details>
+          <summary data-t="helpProfiles">切换配置会影响哪些 Redis 详情？</summary>
+          <p data-t="helpProfilesText">
+            顶部下拉框只切换编辑内容。所有 Redis
+            详情共用标注「生效中」的配置。修改这套配置后，点击「保存」即可生效。要删除它，先启用另一套，再选回原配置，点击「更多
+            → 删除配置」。
+          </p>
+        </details>
+        <details>
+          <summary data-t="helpEncoding">输入编码、转换为、载荷包装怎么选？</summary>
+          <p data-t="helpEncodingText">
+            点击「新增」保留默认模板，输入 Hex 0A 02 48 69 或 Base64 CgJIaQ==，试解码可看到 Hi。
+            自己的 Schema
+            请使用匹配的载荷。「输入编码」应与文本一致，「转换为」只改文本格式，保留原始字节。
+            载荷包装建议保留自动识别，插件会去掉独立序列化的 JDK byte[] 包装。
+          </p>
+          <p data-t="helpLimit">原始输入和输出 JSON 各限 2 MiB。空载荷按空消息处理。</p>
+        </details>
+        <details>
+          <summary data-t="helpJson">为什么 JSON 有些字段缺失或格式不同？</summary>
+          <p data-t="helpJsonText">
+            先核对消息类型和 Schema
+            版本。未知字段不会显示。要查看未赋值的普通字段，勾选「输出普通字段的默认值」。64
+            位整数显示为字符串，bytes 使用 Base64，已知枚举值显示为名称。
+          </p>
+        </details>
+        <details>
+          <summary data-t="helpCopy">如何复制单个字段或放大结果？</summary>
+          <p data-t="helpCopyText">
+            右键点击字段或点击行号旁的「⋯」，可复制值、字段名、路径或节点
+            JSON。点击结果区右上角的最大化按钮放大查看，按 Esc 还原。
+          </p>
+        </details>
+      </div>
+      <div class="actions">
+        <div class="shortcuts">
+          <span>
+            <kbd>Ctrl + Enter</kbd>
+            <span data-t="decode">试解码</span>
+          </span>
+          <span>
+            <kbd>Ctrl + F</kbd>
+            <span data-t="find">搜索 JSON</span>
+          </span>
+        </div>
+        <button class="primary" value="close" data-t="close">关闭</button>
+      </div>
     </dialog>
     <dialog id="question" aria-labelledby="questionText">
       <p id="questionText"></p>
@@ -274,6 +353,11 @@
     </dialog>
     <script src="input.js"></script>
     <script src="viewer.js"></script>
+    <script src="i18n.js"></script>
+    <script src="schema.js"></script>
+    <script src="decode.js"></script>
+    <script src="transfer.js"></script>
+    <script src="profiles.js"></script>
     <script src="app.js"></script>
   </body>
 </html>
