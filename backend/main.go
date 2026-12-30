@@ -206,6 +206,7 @@ func (p *plugin) handle(method string, params json.RawMessage) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+		p.refreshDecoder()
 		p.mu.RLock()
 		config, compiled, loadError := p.store.Profiles[p.store.Active], p.compiled, p.loadError
 		p.mu.RUnlock()

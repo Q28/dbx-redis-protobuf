@@ -3,6 +3,7 @@ globalThis.createProfiles = function (ui, schema, decoder) {
   const { $, t, bridge, busy, panel, ask, status, explain } = ui;
   let names = [],
     activeProfileName = '',
+    activeSettings = {},
     editingProfileName = '',
     initialProfileName = '',
     savedConfig = null;
@@ -45,10 +46,12 @@ globalThis.createProfiles = function (ui, schema, decoder) {
     const validDraft = !!schema.selectedType && !!$('profileName').value.trim();
     const ready = validDraft && loadState === 'ready';
     $('draftState').textContent = modified ? t.dirty : '';
-    $('deleteProfile').disabled = !inactive || conflict;
+    const unavailable = loadState === 'failed';
+    $('profileSelect').disabled = unavailable;
+    $('deleteProfile').disabled = !inactive || conflict || unavailable;
     $('copyDraft').disabled = !schema.hasFiles;
     $('rename').disabled = !editingProfileName;
-    $('activate').hidden = !inactive || modified || conflict;
+    $('activate').hidden = !inactive || modified || conflict || unavailable;
     $('saveOnly').hidden = !saving || !activeProfileName || active;
     $('saveOnly').disabled = !ready || conflict;
     $('save').hidden = !saving;
@@ -58,7 +61,7 @@ globalThis.createProfiles = function (ui, schema, decoder) {
     $('save').textContent = active ? t.saving : t.save;
     const canReturnToActive = !editingProfileName && !!activeProfileName;
     $('discard').hidden = !modified && !canReturnToActive;
-    $('reload').hidden = !activeProfileName || active;
+    $('reload').hidden = !activeProfileName || active || unavailable;
     $('duplicateProfile').disabled = !schema.hasFiles;
     $('exportProfile').disabled = !validDraft;
     $('inspect').disabled = !schema.hasFiles || schema.inspecting;
@@ -82,6 +85,12 @@ globalThis.createProfiles = function (ui, schema, decoder) {
   function showActive(result) {
     names = result.names || [];
     activeProfileName = result.activeName;
+    activeSettings = {
+      type: result.activeMessageType,
+      files: result.activeFileCount,
+      wrapper: result.activeWrapper,
+      defaults: result.activeEmitDefaults,
+    };
     latestActiveRevision = result.base.active;
     $('active').textContent = activeProfileName
       ? 'Redis · ' + activeProfileName + ' / ' + result.activeMessageType
@@ -106,8 +115,25 @@ globalThis.createProfiles = function (ui, schema, decoder) {
     else if (!editingProfileName) status(t.ready, 'ok');
     else status(editingProfileName === activeProfileName ? t.loaded : t.editingOnly, 'ok');
   }
+  function loadFailed(error) {
+    loadState = 'failed';
+    $('loadError').querySelector('[role="alert"]').textContent = /\bCONFIG_READ:/.test(
+      error.message,
+    )
+      ? t.damaged
+      : t.loadFailed;
+    $('loadError').hidden = false;
+    $('conflict').hidden = true;
+    updateControls();
+  }
   async function load(name = '') {
-    showProfile(await bridge.invoke('protobuf/config/get', { name }));
+    try {
+      showProfile(await bridge.invoke('protobuf/config/get', { name }));
+    } catch (error) {
+      if (/\bCONFIG_READ:/.test(error.message)) loadFailed(error);
+      $('profileSelect').value = editingProfileName;
+      throw error;
+    }
   }
 
   // 2. 初次读取未成功时不允许写入。重试不能将离线草稿当成已有配置的修改。
@@ -128,8 +154,7 @@ globalThis.createProfiles = function (ui, schema, decoder) {
         $('loadError').hidden = true;
       } catch (error) {
         if (!preserveDraft) setDraft('Default', null, null);
-        loadState = 'failed';
-        $('loadError').hidden = false;
+        loadFailed(error);
         throw error;
       }
     });
@@ -147,7 +172,11 @@ globalThis.createProfiles = function (ui, schema, decoder) {
       });
       if (check !== stateCheck || profileBaseline !== original || (ui.locked && !afterConflict))
         return;
-      if (result.warning) throw new Error(result.warning);
+      // 旧版单配置损坏只提示警告，仍可另存为新的配置集合。
+      if (result.warning) {
+        status(explain(new Error(result.warning)), 'error');
+        return;
+      }
       const conflict =
         result.base.active !== profileBaseline.active ||
         result.base.edited !== profileBaseline.edited;
@@ -165,7 +194,10 @@ globalThis.createProfiles = function (ui, schema, decoder) {
       if (conflict) status('');
       updateControls();
     } catch (error) {
-      if (profileBaseline === original && check === stateCheck) status(explain(error), 'error');
+      if (profileBaseline === original && check === stateCheck) {
+        if (/\bCONFIG_READ:/.test(error.message)) loadFailed(error);
+        status(explain(error), 'error');
+      }
     }
   }
   // 4. 焦点刷新只是提示。并发写入仍以持有写锁时的后端校验为准。
@@ -178,6 +210,7 @@ globalThis.createProfiles = function (ui, schema, decoder) {
       );
       status(message, 'success');
     } catch (error) {
+      if (/\bCONFIG_READ:/.test(error.message)) loadFailed(error);
       if (!/\bPROFILE_CONFLICT:/.test(error.message)) throw error;
       $('conflict').hidden = false;
       await checkProfile(true);
@@ -203,12 +236,31 @@ globalThis.createProfiles = function (ui, schema, decoder) {
   async function confirmProfile(name, config, action, originalName) {
     const importing = originalName !== undefined;
     const renamed = importing && name !== originalName;
-    $('previewActive').textContent = activeProfileName || t.none;
+    $('previewTarget').textContent = importing ? t.importTarget : t.switchTarget;
     $('previewOriginal').hidden = $('originalLabel').hidden = !renamed;
     $('previewOriginal').textContent = renamed ? originalName : '';
-    $('previewName').textContent = name;
-    $('previewType').textContent = config.messageType;
-    $('previewFiles').textContent = String(Object.keys(config.files).length);
+    const wrapper = (mode) => Array.from($('wrapper').options).find((o) => o.value === mode)?.text;
+    const defaults = (on) => (on ? t.enabled : t.disabled);
+    const compare = (left, right, current, target) => {
+      $(left).textContent = activeProfileName ? current : '—';
+      $(right).textContent = target;
+      $(right).classList.toggle('changed', !!activeProfileName && current !== target);
+    };
+    compare('previewActive', 'previewName', activeProfileName, name);
+    compare('activeType', 'previewType', activeSettings.type, config.messageType);
+    compare('activeFiles', 'previewFiles', activeSettings.files, Object.keys(config.files).length);
+    compare(
+      'activeWrapper',
+      'previewWrapper',
+      wrapper(activeSettings.wrapper),
+      wrapper(config.wrapper),
+    );
+    compare(
+      'activeDefaults',
+      'previewDefaults',
+      defaults(activeSettings.defaults),
+      defaults(config.emitDefaults),
+    );
     $('profilePreview').hidden = false;
     try {
       return (await ask(importing ? t.draftImpact : t.switchImpact, action)) === 'confirm';

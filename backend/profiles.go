@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -22,6 +23,7 @@ const (
 
 // 配置名仅作为索引，不参与文件路径拼接。发布到内存后不再修改原集合。
 type profileStore struct {
+	fileInfo os.FileInfo
 	Version  int                `json:"version"`
 	Active   string             `json:"active"`
 	Profiles map[string]*Config `json:"profiles"`
@@ -72,14 +74,14 @@ func validName(name string) bool {
 
 func readProfiles(directory string) (profileStore, error) {
 	store := profileStore{Profiles: make(map[string]*Config)}
-	file, err := os.Open(filepath.Join(directory, "profiles.json"))
+	file, err := openProfile(filepath.Join(directory, "profiles.json"))
 	legacy := errors.Is(err, os.ErrNotExist)
 	limit := int64(maxStoreBytes)
 	if legacy {
 		store.Version = 2
 		// 1. 升级时只读旧文件，首次成功写入新集合后不再回退。
 		limit = 4 * 1024 * 1024
-		file, err = os.Open(filepath.Join(directory, "active-profile.json"))
+		file, err = openProfile(filepath.Join(directory, "active-profile.json"))
 		if errors.Is(err, os.ErrNotExist) {
 			return store, nil
 		}
@@ -88,6 +90,12 @@ func readProfiles(directory string) (profileStore, error) {
 		return store, errors.New("CONFIG_READ: cannot open saved profiles")
 	}
 	defer file.Close()
+	if !legacy {
+		store.fileInfo, err = file.Stat()
+		if err != nil {
+			return store, errors.New("CONFIG_READ: cannot inspect saved profiles")
+		}
+	}
 	data, err := io.ReadAll(io.LimitReader(file, limit+1))
 	if err != nil || int64(len(data)) > limit {
 		return store, errors.New("CONFIG_READ: cannot read saved profiles")
@@ -113,19 +121,73 @@ func readProfiles(directory string) (profileStore, error) {
 
 func newPlugin(directory string) *plugin {
 	p := &plugin{file: filepath.Join(directory, "profiles.json"), slots: make(chan struct{}, 2)}
-	store, err := readProfiles(directory)
+	p.reloadProfiles()
+	return p
+}
+
+// 1. 初始化后由 writeMu 串行刷新。只有生效配置变化时才重新编译。
+func (p *plugin) reloadProfiles() {
+	store, err := readProfiles(filepath.Dir(p.file))
+	var compiled *compiledSchema
 	if err == nil && store.Active != "" {
-		p.compiled, err = prepare(*store.Profiles[store.Active])
+		current, previous := store.Profiles[store.Active], p.store.Profiles[p.store.Active]
+		if previous != nil && previous.MessageType == current.MessageType &&
+			previous.Wrapper == current.Wrapper && maps.Equal(previous.Files, current.Files) {
+			compiled = p.compiled
+		} else {
+			compiled, err = prepare(*current)
+		}
 		if err != nil {
 			err = fmt.Errorf("CONFIG_READ: %w", err)
 		}
 	}
-	if err != nil {
-		p.loadError = err
-		return p
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.loadError = err
+	if err == nil {
+		p.store, p.compiled = store, compiled
 	}
-	p.store = store
-	return p
+}
+
+// 2. Redis 详情在其他进程切换生效项后刷新。无变化时不读取源码，不阻塞正在保存的窗口。
+func (p *plugin) refreshDecoder() {
+	if !p.writeMu.TryLock() {
+		return
+	}
+	defer p.writeMu.Unlock()
+	info, err := os.Stat(p.file)
+	previous := p.store.fileInfo
+	if err == nil && previous != nil && info.ModTime() == previous.ModTime() &&
+		info.Size() == previous.Size() && os.SameFile(previous, info) {
+		return
+	}
+	if previous == nil && errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	p.reloadProfiles()
+}
+
+func (p *plugin) lockProfiles() (*os.File, error) {
+	if info, err := os.Stat(p.file); err == nil && info.IsDir() {
+		return nil, errors.New("CONFIG_WRITE: profile destination is a directory")
+	}
+	if err := os.MkdirAll(filepath.Dir(p.file), 0700); err != nil {
+		return nil, errors.New("CONFIG_WRITE: cannot create plugin data directory")
+	}
+	deadline := time.Now().Add(4 * time.Second)
+	for {
+		file, err := tryProfileLock(p.file + ".lock")
+		if err != nil {
+			return nil, errors.New("CONFIG_WRITE: cannot lock saved profiles")
+		}
+		if file != nil {
+			return file, nil
+		}
+		if time.Now().After(deadline) {
+			return nil, errors.New("BUSY: another process is saving profiles")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 func (p *plugin) persist(store profileStore, compiled *compiledSchema) error {
@@ -135,9 +197,6 @@ func (p *plugin) persist(store profileStore, compiled *compiledSchema) error {
 	}
 	if len(data) > maxStoreBytes {
 		return errors.New("PROFILE_LIMIT: saved profiles exceed 32 MiB")
-	}
-	if err := os.MkdirAll(filepath.Dir(p.file), 0700); err != nil {
-		return errors.New("CONFIG_WRITE: cannot create plugin data directory")
 	}
 	temp, err := os.CreateTemp(filepath.Dir(p.file), "profile-*.tmp")
 	if err != nil {
@@ -151,6 +210,11 @@ func (p *plugin) persist(store profileStore, compiled *compiledSchema) error {
 	if _, err := temp.Write(data); err != nil {
 		temp.Close()
 		return err
+	}
+	store.fileInfo, err = temp.Stat()
+	if err != nil {
+		temp.Close()
+		return errors.New("CONFIG_WRITE: cannot inspect profile file")
 	}
 	if err := temp.Close(); err != nil {
 		return err
@@ -181,14 +245,24 @@ func profileView(store profileStore, name string, compiled *compiledSchema) (map
 	}
 	if active := store.Profiles[store.Active]; active != nil {
 		view["activeMessageType"] = active.MessageType
+		view["activeFileCount"] = len(active.Files)
+		view["activeWrapper"] = active.Wrapper
+		view["activeEmitDefaults"] = active.EmitDefaults
 	}
 	return view, nil
 }
 
 func (p *plugin) getProfile(name string, stateOnly bool) (any, error) {
-	p.mu.RLock()
+	p.writeMu.Lock()
+	p.reloadProfiles()
 	store, compiled, loadError := p.store, p.compiled, p.loadError
-	p.mu.RUnlock()
+	p.writeMu.Unlock()
+	// 旧版单配置损坏时允许另存为新集合。现有多配置读取失败必须进入可重试状态。
+	if loadError != nil {
+		if _, err := os.Stat(p.file); !errors.Is(err, os.ErrNotExist) {
+			return nil, loadError
+		}
+	}
 	if loadError != nil || stateOnly {
 		// 窗口恢复焦点时只返回状态，即使编辑项已删除也能提示冲突。
 		view, err := profileView(store, name, nil)
@@ -227,6 +301,14 @@ func (p *plugin) changeProfile(method string, request profileRequest, compiled *
 	// 1. 串行处理写操作，编译及落盘期间 Redis 仍可读取上一次完整快照。
 	p.writeMu.Lock()
 	defer p.writeMu.Unlock()
+	// 1.1 跨进程锁覆盖重读、基线校验和原子替换。无关配置从最新磁盘集合合并。
+	lock, err := p.lockProfiles()
+	if err != nil {
+		return nil, err
+	}
+	defer lock.Close()
+	before := p.store
+	p.reloadProfiles()
 	next, activeCompiled := p.store, p.compiled
 	if p.loadError != nil {
 		// 旧文件损坏仍可另存到新文件，禁止用空集合覆盖读取失败的多配置文件。
@@ -235,19 +317,25 @@ func (p *plugin) changeProfile(method string, request profileRequest, compiled *
 		}
 		next = profileStore{Version: 2, Profiles: make(map[string]*Config)}
 	}
-	// 1.1 工作台提交读取时的基线。在写锁内同时校验内容和生效项，兼容旧版无基线的调用。
-	if request.Base != nil {
-		edited := request.Name
-		if method == "protobuf/profile/save" {
-			edited = request.OriginalName
-		}
-		base, err := next.base(edited)
+	// 1.2 旧接口没有传入基线时，至少保护本进程上次看到的配置。
+	edited := request.Name
+	if method == "protobuf/profile/save" {
+		edited = request.OriginalName
+	}
+	base, err := next.base(edited)
+	if err != nil {
+		return nil, err
+	}
+	expected := request.Base
+	if expected == nil {
+		previous, err := before.base(edited)
 		if err != nil {
 			return nil, err
 		}
-		if *request.Base != base {
-			return nil, errors.New("PROFILE_CONFLICT: the edited or active profile changed in another window")
-		}
+		expected = &previous
+	}
+	if *expected != base {
+		return nil, errors.New("PROFILE_CONFLICT: the edited or active profile changed in another window")
 	}
 	next.Profiles = maps.Clone(next.Profiles)
 	name := request.Name
@@ -272,7 +360,7 @@ func (p *plugin) changeProfile(method string, request profileRequest, compiled *
 		if existing != nil && name != old {
 			return nil, errors.New("PROFILE_EXISTS: name already in use")
 		}
-		// 1.2 首次保存和旧接口更新生效项都要显式启用。已校验基线的工作台可直接保存生效项。
+		// 1.3 首次保存和旧接口更新生效项都要显式启用。已校验基线的工作台可直接保存生效项。
 		editingActive := old != "" && old == next.Active
 		requiresActivation := next.Active == "" || (editingActive && request.Base == nil)
 		if requiresActivation && !request.Activate {

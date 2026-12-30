@@ -1,5 +1,33 @@
 const assert = require('node:assert/strict');
 const { workbenchTest } = require('../helpers/workbench.cjs');
+workbenchTest(
+  '大结果合并连续搜索、跨块跳转，清空结果后取消待执行搜索',
+  { seed: true },
+  async ({ page, readBinary, click }) => {
+    // name 字段长度为 2^19，十六进制变长长度前缀 80 80 20。
+    await readBinary(Buffer.concat([Buffer.from([18, 128, 128, 32]), Buffer.alloc(524288, 88)]));
+    await page.locator('#decodeStatus').filter({ hasText: '二进制' }).waitFor();
+    await click('decode');
+    const find = page.locator('#find');
+    const hits = page.locator('#hits');
+    await find.fill('x');
+    await find.fill('xx');
+    await hits.filter({ hasText: '1/262144 处 · 1 行' }).waitFor();
+    await find.press('Shift+Enter');
+    assert.equal(await hits.textContent(), '262144/262144 处 · 1 行');
+    await find.press('Enter');
+    assert.equal(await hits.textContent(), '1/262144 处 · 1 行');
+    await find.fill('X');
+    await find.press('Enter');
+    assert.equal(await hits.textContent(), '1/524288 处 · 1 行');
+    await find.fill('XXX');
+    await click('clear');
+    await page.waitForTimeout(200);
+    assert.equal(await hits.textContent(), '');
+    assert.equal(await page.locator('#output mark').count(), 0);
+    assert.equal(await page.locator('#next').isDisabled(), true);
+  },
+);
 function fieldTools(page, idle) {
   const lineWith = (text) => page.locator('#output .line').filter({ hasText: text });
   const copyField = async (line, action, keyboard = false) => {

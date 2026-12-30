@@ -221,3 +221,52 @@ func TestConcurrentProfileAdditions(t *testing.T) {
 		t.Fatal("concurrent additions lost updates")
 	}
 }
+
+func TestIndependentProfileLocks(t *testing.T) {
+	dir := t.TempDir()
+	a, b := newPlugin(dir), newPlugin(dir)
+	lock, err := a.lockProfiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := tryProfileLock(b.file + ".lock")
+	if err != nil || other != nil {
+		lock.Close()
+		if other != nil {
+			other.Close()
+		}
+		t.Fatalf("lock was not exclusive: %v", err)
+	}
+	if err := lock.Close(); err != nil {
+		t.Fatal(err)
+	}
+	base := profileBase{}
+	first := profileRequest{Name: "A", Config: exampleConfig(), Activate: true, Base: &base}
+	profileRPC(t, a, "protobuf/profile/save", first, "")
+	first.Name = "B"
+	profileRPC(t, b, "protobuf/profile/save", first, "PROFILE_CONFLICT")
+	if p := newPlugin(dir); p.store.Active != "A" || len(p.store.Profiles) != 1 {
+		t.Fatal("stale process replaced first profile")
+	}
+}
+
+func TestRepairProfilesWithoutRestart(t *testing.T) {
+	p := newPlugin(t.TempDir())
+	profileRPC(t, p, "protobuf/config/save", exampleConfig(), "")
+	saved, err := os.ReadFile(p.file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p.file, []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	profileRPC(t, p, "protobuf/config/get", profileRequest{}, "CONFIG_READ")
+	profileRPC(t, p, "protobuf/config/save", exampleConfig(), "CONFIG_READ")
+	if err := os.WriteFile(p.file, saved, 0600); err != nil {
+		t.Fatal(err)
+	}
+	view := profileRPC(t, p, "protobuf/config/get", profileRequest{}, "")
+	if view["activeName"] != defaultProfile || view["warning"] != "" || view["activeFileCount"] != 1 || view["activeWrapper"] != "auto" || view["activeEmitDefaults"] != true {
+		t.Fatalf("failed to reload saved profile: %v", view)
+	}
+}

@@ -342,16 +342,26 @@
     <dialog id="question" aria-labelledby="questionText">
       <p id="questionText"></p>
       <dl id="profilePreview" hidden>
-        <dt data-t="activeNow">当前生效</dt>
-        <dd id="previewActive"></dd>
         <dt id="originalLabel" data-t="originalName">导入原名</dt>
         <dd id="previewOriginal"></dd>
+        <dt data-t="setting">配置项</dt>
+        <dd data-t="activeNow">当前生效</dd>
+        <dd id="previewTarget"></dd>
         <dt data-t="profileName">配置名称</dt>
+        <dd id="previewActive"></dd>
         <dd id="previewName"></dd>
         <dt data-t="message">消息类型</dt>
+        <dd id="activeType"></dd>
         <dd id="previewType"></dd>
         <dt data-t="filesTitle">Proto 文件</dt>
+        <dd id="activeFiles"></dd>
         <dd id="previewFiles"></dd>
+        <dt data-t="wrapper">载荷包装</dt>
+        <dd id="activeWrapper"></dd>
+        <dd id="previewWrapper"></dd>
+        <dt data-t="defaultsShort">输出默认值</dt>
+        <dd id="activeDefaults"></dd>
+        <dd id="previewDefaults"></dd>
       </dl>
       <div class="actions">
         <button value="cancel" autofocus data-t="cancel">取消</button>

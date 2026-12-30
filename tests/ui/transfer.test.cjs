@@ -64,7 +64,20 @@ workbenchTest(
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('#profileJSON').inputValue(), exported);
     assert.equal(await page.locator('#profileSelect').inputValue(), 'Person');
+    await page.locator('#profileJSON').fill(
+      JSON.stringify({
+        ...JSON.parse(exported),
+        wrapper: 'jdk-byte-array',
+        emitDefaults: false,
+      }),
+    );
     await page.locator('#transferAction').click();
+    await page.locator('#profilePreview').waitFor();
+    assert.equal(await page.locator('#previewTarget').textContent(), 'New draft');
+    assert.equal(await page.locator('#activeDefaults').textContent(), 'On');
+    assert.equal(await page.locator('#previewDefaults.changed').textContent(), 'Off');
+    assert.equal(await page.locator('#previewWrapper.changed').textContent(), 'Require JDK byte[]');
+    assert.equal(await page.locator('#previewType.changed').count(), 0);
     await page.locator('#confirm').click();
     await page.locator('#transfer').waitFor({ state: 'hidden' });
     assert.equal(await page.locator('#profileName').inputValue(), 'Person 2');

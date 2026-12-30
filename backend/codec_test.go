@@ -316,3 +316,36 @@ func TestConcurrentSaveAndDecode(t *testing.T) {
 	}
 	group.Wait()
 }
+
+func TestCompactJSONOutputLimit(t *testing.T) {
+	config := Config{Version: 1, Files: map[string]string{"list.proto": `syntax="proto3";message List {repeated string data=1;}`}, MessageType: "List", Wrapper: "auto"}
+	compiled, err := prepare(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 大量短元素产生可选的分隔空格。字符串内部的空白必须完整保留。
+	const count = 20000
+	values := make([]string, count)
+	for i := range values {
+		values[i] = "a b"
+	}
+	data, err := json.Marshal(map[string][]string{"data": values})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, extra := range []int{0, 1} {
+		values[0] = "a b" + strings.Repeat(" ", maxPayload-len(data)+extra)
+		var raw []byte
+		for _, value := range values {
+			raw = protowire.AppendString(protowire.AppendTag(raw, 1, protowire.BytesType), value)
+		}
+		result, _, err := decodeValue(raw, config, compiled)
+		if extra == 1 {
+			if err == nil || !strings.Contains(err.Error(), "OUTPUT_LIMIT") {
+				t.Fatalf("oversized output: %v", err)
+			}
+		} else if err != nil || result.(map[string]any)["data"].([]any)[0] != values[0] {
+			t.Fatalf("valid output at 2 MiB: %v", err)
+		}
+	}
+}

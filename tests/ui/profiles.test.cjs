@@ -39,6 +39,11 @@ workbenchTest(
     assert.equal(await page.locator('#previewActive').textContent(), 'Default');
     assert.equal(await page.locator('#previewName').textContent(), 'Person');
     assert.equal(await page.locator('#previewType').textContent(), 'sample.Person');
+    assert.equal(await page.locator('#activeType').textContent(), 'sample.Team');
+    assert.equal(await page.locator('#previewType.changed').count(), 1);
+    assert.equal(await page.locator('#previewWrapper.changed').count(), 0);
+    assert.equal(await page.locator('#previewDefaults.changed').count(), 0);
+    assert.equal(await page.locator('#previewTarget').textContent(), 'To activate');
     await page.locator('#question button[value=cancel]').click();
     assert.equal((await rpc('protobuf/config/get', {})).activeName, 'Default');
     await click('activate');

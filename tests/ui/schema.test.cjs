@@ -15,6 +15,22 @@ workbenchTest(
     );
     await page.locator('#schemaHint').filter({ hasText: 'order.proto:1:36' }).waitFor();
     assert.match(await page.locator('#schemaHint').textContent(), /common\/part\.proto/);
+    // 矮窗和窄窗中实际点击，确认按钮没有被下方的载荷包装控件覆盖。
+    const viewport = page.viewportSize();
+    for (const [width, height] of [
+      [1120, 600],
+      [1024, 540],
+      [900, 510],
+      [800, 480],
+      [700, 520],
+      [360, 520],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await click('locateSchema');
+      assert.equal(await page.locator('#schema').evaluate((el) => el.selectionStart), 35);
+      await page.locator('#editor button[value=close]').click();
+    }
+    await page.setViewportSize(viewport);
     await page.locator('#fileSelect').selectOption('part.proto');
     await click('edit');
     await page.locator('#filePath').fill('common/new.proto');

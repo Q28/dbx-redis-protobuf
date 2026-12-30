@@ -204,8 +204,16 @@ func decodeValue(raw []byte, config Config, compiled *compiledSchema) (any, deco
 	if err != nil {
 		return nil, decodeInfo{}, errors.New("PROTOBUF_JSON: cannot render the decoded message")
 	}
+	// 4. ProtoJSON 在不同构建中可能插入不同数量的空格。仅在可能超限时去除结构空白。
 	if len(encoded) > maxPayload {
-		return nil, decodeInfo{}, errors.New("OUTPUT_LIMIT: decoded JSON exceeds 2 MiB")
+		var compact bytes.Buffer
+		if err := json.Compact(&compact, encoded); err != nil {
+			return nil, decodeInfo{}, err
+		}
+		if compact.Len() > maxPayload {
+			return nil, decodeInfo{}, errors.New("OUTPUT_LIMIT: decoded JSON exceeds 2 MiB")
+		}
+		encoded = compact.Bytes()
 	}
 	var value any
 	decoder := json.NewDecoder(bytes.NewReader(encoded))

@@ -253,6 +253,7 @@ function workbenchTest(title, { language = 'zh', seed, failLoads = 0 }, scenario
         );
       else assert.match(await page.locator('#status').textContent(), /^已就绪/);
       await scenario({
+        directory,
         page,
         context,
         rpc,
@@ -273,4 +274,4 @@ function workbenchTest(title, { language = 'zh', seed, failLoads = 0 }, scenario
     }
   });
 }
-module.exports = { workbenchTest, profile, examples, teamSchema, root };
+module.exports = { workbenchTest, profile, examples, teamSchema, root, startBackend };
