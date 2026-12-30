@@ -15,6 +15,21 @@ function fieldTools(page, idle) {
 
   return { lineWith, copyField };
 }
+workbenchTest('macOS 显示 Command 快捷键并支持试解码和搜索', { seed: true }, async ({ page }) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, 'platform', { value: 'MacIntel' }),
+  );
+  await page.reload();
+  await page.locator('#workspace:not([inert])').waitFor();
+  assert.equal(await page.locator('#decode kbd').textContent(), '⌘ ↵');
+  assert.deepEqual(await page.locator('#guidance kbd').allTextContents(), ['⌘ + Enter', '⌘ + F']);
+  await page.locator('#payload').fill('08 2A');
+  await page.locator('#payload').press('Meta+Enter');
+  await page.locator('#output').filter({ hasText: '42' }).waitFor();
+  await page.keyboard.press('Meta+f');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'find');
+});
+
 workbenchTest(
   'JSON 搜索、虚拟列表、折叠和字段级复制',
   { language: 'en', seed: true },

@@ -1,6 +1,11 @@
 globalThis.createDecoder = function (ui, schema) {
   'use strict';
   const { $, t, bridge, text, compact, panel, menu, busy, explain, ask } = ui;
+  if (navigator.platform.startsWith('Mac')) {
+    for (const key of document.querySelectorAll('#decode kbd, #guidance kbd')) {
+      key.textContent = key.textContent.replace('Ctrl', '⌘');
+    }
+  }
   let output = '',
     retainedInput = false;
   function clearResult() {

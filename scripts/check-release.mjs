@@ -13,6 +13,14 @@ const { id, version, publisher, source, homepage } = manifest;
 const tag = 'v' + version;
 const releasing = process.env.GITHUB_EVENT_NAME === 'release';
 const verifyPackage = process.argv.includes('--artifact');
+const smoke = process.argv.includes('--smoke');
+
+// DBX CLI 按当前宿主构建。日常检查和正式发布共用同一组原生 runner。
+const targets = {
+  'windows-x64': { runner: 'windows-2022', goos: 'windows', goarch: 'amd64' },
+  'darwin-arm64': { runner: 'macos-26', goos: 'darwin', goarch: 'arm64' },
+  'darwin-x64': { runner: 'macos-26-intel', goos: 'darwin', goarch: 'amd64' },
+};
 
 function check(condition, message) {
   if (!condition) throw new Error(message);
@@ -29,6 +37,9 @@ check(
   '源码地址必须指向当前版本标签 ' + tag,
 );
 check(fs.existsSync(path.join(root, 'LICENSE')), '缺少 LICENSE');
+const binaryName = 'dbx-plugin-redis-protobuf';
+check(manifest.entrypoints.backend.executable === 'bin/' + binaryName, '源码后端入口不匹配');
+check(!smoke || verifyPackage, '--smoke 需要与 --artifact 一起使用');
 const backend = read('backend/main.go');
 check(
   backend.match(/^const pluginID = "([^"]+)"\r?$/m)?.[1] === id &&
@@ -49,13 +60,25 @@ if (releasing || verifyPackage) {
     );
   }
   check(!git('status', '--porcelain', '--untracked-files=normal'), '构建工作区存在未提交改动');
-  if (verifyPackage) verifyArtifact(head);
+  if (verifyPackage) await verifyArtifact(head);
+}
+if (process.argv.includes('--matrix')) {
+  const include = Object.entries(targets).map(([target, { runner }]) => ({ runner, target }));
+  const matrix = JSON.stringify({ include });
+  if (process.env.GITHUB_OUTPUT)
+    fs.appendFileSync(process.env.GITHUB_OUTPUT, 'matrix=' + matrix + '\n');
+  console.log(matrix);
 }
 console.log('Release checks passed:', id, tag);
 
-function verifyArtifact(head) {
+async function verifyArtifact(head) {
   // 3. 核对实际包内的可执行文件，避免上传旧包或未提交版本的构建结果。
-  const target = 'windows-x64';
+  const osName = process.platform === 'win32' ? 'windows' : process.platform;
+  const host = osName + '-' + process.arch;
+  const target = process.env.DBX_PLUGIN_TARGET ?? host;
+  check(Object.hasOwn(targets, target), '不支持的发布目标 ' + target);
+  check(target === host, '发布目标 ' + target + ' 与当前宿主 ' + host + ' 不一致');
+  const { goos, goarch } = targets[target];
   const base = [id, version, target].join('-');
   const archive = path.join(root, 'dist', base + '.dbxp');
   const metadata = JSON.parse(read('dist/' + base + '.artifact.json'));
@@ -71,14 +94,15 @@ function verifyArtifact(head) {
   const tar =
     process.platform === 'win32'
       ? path.join(process.env.SystemRoot, 'System32', 'tar.exe')
-      : 'bsdtar';
+      : '/usr/bin/tar';
   const extract = (file) =>
     execFileSync(tar, ['-xOf', path.basename(archive), file], {
       cwd: path.dirname(archive),
       maxBuffer: 32 * 1024 * 1024,
     });
   const packed = JSON.parse(extract('manifest.json').toString('utf8'));
-  const executable = manifest.entrypoints.backend.executable;
+  // DBX CLI 将源码入口改写为 bin/<平台>/<文件名>，只有 Windows 带 .exe。
+  const executable = 'bin/' + target + '/' + binaryName + (goos === 'windows' ? '.exe' : '');
   check(
     packed.id === id &&
       packed.version === version &&
@@ -95,9 +119,9 @@ function verifyArtifact(head) {
     );
   }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dbx-release-check-'));
-  const binary = path.join(dir, 'backend.exe');
+  const binary = path.join(dir, path.basename(executable));
   try {
-    fs.writeFileSync(binary, extract(executable));
+    fs.writeFileSync(binary, extract(executable), { mode: 0o700 });
     const localGo = path.join(
       root,
       '.tools/go/bin',
@@ -111,12 +135,50 @@ function verifyArtifact(head) {
     check(
       settings['vcs.revision'] === head &&
         settings['vcs.modified'] === 'false' &&
-        settings.GOOS === 'windows' &&
-        settings.GOARCH === 'amd64',
+        settings.GOOS === goos &&
+        settings.GOARCH === goarch,
       '包内后端的构建提交、工作区状态或平台不匹配',
     );
+    if (smoke) smokeTest(binary, dir);
   } finally {
-    fs.rmSync(binary, { force: true });
-    fs.rmdirSync(dir);
+    // Windows 进程退出后文件句柄可能延迟释放，异步清理允许事件循环回收句柄。
+    await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
   }
+  console.log('Verified:', target, executable);
+}
+
+// 4. 仅对刚构建的本机包执行。使用隔离配置，验证包内后端能启动并解码 Redis 值。
+function smokeTest(binary, dir) {
+  const sample = {
+    version: 1,
+    files: { 'sample.proto': 'syntax = "proto3"; message Sample { int64 id = 1; }' },
+    messageType: 'Sample',
+    wrapper: 'auto',
+    emitDefaults: true,
+  };
+  fs.writeFileSync(
+    path.join(dir, 'profiles.json'),
+    JSON.stringify({ version: 2, active: 'Test', profiles: { Test: sample } }),
+  );
+  const request = (id, method, params) =>
+    JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n';
+  const input =
+    request(1, 'plugin/initialize', { host: { protocolVersions: [1] }, plugin: { id, version } }) +
+    request(2, 'redis/codec/decode', { codecId: 'protobuf', rawBase64: 'CCo=' });
+  const output = execFileSync(binary, [], {
+    cwd: dir,
+    env: { ...process.env, DBX_PLUGIN_DATA_DIR: dir },
+    input,
+    encoding: 'utf8',
+    timeout: 15000,
+  });
+  const [init, decoded] = output
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line));
+  check(
+    init.result?.plugin.id === id && init.result.plugin.version === version,
+    '包内后端初始化失败',
+  );
+  check(decoded?.result?.value?.id === '42', '包内后端 Redis 解码失败');
 }

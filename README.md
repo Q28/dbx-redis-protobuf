@@ -2,7 +2,9 @@
 
 面向 DBX 的通用 Redis Protobuf 只读解码插件。导入自己的 `.proto` 文件，选择消息类型后，可在 Redis 值详情直接查看 JSON，也可在独立工作台粘贴字节或读取二进制文件试解码。
 
-当前源码版本为 **0.2.1，支持 Windows x64**。发布者为 `q28`，插件 ID 为 `io.github.q28.redis-protobuf`。各版本测试范围见 [验证记录](VALIDATION.md)。
+当前源码为 **v0.2.1（未发布）**，构建目标包括 Windows x64、macOS Apple Silicon 和 macOS Intel x64。GitHub 最新发布版 [v0.2.0](https://github.com/Q28/dbx-redis-protobuf/releases/tag/v0.2.0) 仅提供 Windows x64 包。发布者为 `q28`，插件 ID 为 `io.github.q28.redis-protobuf`。
+
+[发布历史与升级说明](CHANGELOG.md) · [验证记录](VALIDATION.md)
 
 ## 已实现能力
 
@@ -18,7 +20,7 @@
 
 ## 在 DBX 中安装使用
 
-1. 在 DBX 插件中心安装正式版本。要试用当前源码版本，可按照下文构建说明生成 `dist/io.github.q28.redis-protobuf-0.2.1-windows-x64.dbxp`，在开发环境允许安装未签名开发包，再导入该文件。
+1. 在 DBX 插件中心安装正式版本。试用当前源码时，先按下文在目标平台构建，再在开发环境允许安装未签名开发包，从 `dist/` 导入与 DBX 架构匹配的 `.dbxp`。
 2. 从插件入口打开“Protobuf 解码配置”。
 3. 在 Schema 面板导入 `.proto`。多层 import 建议使用「目录」，相对路径必须与 import 语句一致。
 4. 等待自动解析，选择消息类型和包装模式，首次保存点击「保存并启用」。
@@ -92,11 +94,26 @@ Hex 支持连续字节、`0x` 前缀，以及空白、逗号、冒号或短横�
 
 运行已打包插件无需安装 Node.js、Go、Java 或 protoc。开发需要 Node.js 22+ 和 Go 1.24+。CLI 和浏览器测试依赖固定在 package-lock.json；不要使用全局 CLI 0.1.9 打包此插件，它不识别 capabilities。
 
-在本目录执行：
+### 选择安装包
 
-```powershell
+三个平台共用插件 ID、配置格式和解码逻辑。每个包只包含对应平台的后端，文件名以目标平台结尾。
+
+| DBX 运行平台 | 安装包文件名后缀 |
+| --- | --- |
+| Windows x64 | `-windows-x64.dbxp` |
+| macOS Apple Silicon（M 系列原生版） | `-darwin-arm64.dbxp` |
+| macOS Intel x64 | `-darwin-x64.dbxp` |
+
+在目标平台使用对应架构的 Node.js 和 Go。DBX CLI 0.1.10 会按宿主平台打包，在 Windows 上交叉编译 Go 后端只能检查构建结果。macOS 原生打包和运行需要对应架构的 Mac 或 CI runner。
+
+### 本地构建
+
+macOS 请先安装对应架构的 Go。Windows x64 可先运行 `npm run setup:go`，将经 SHA-256 校验的 Go 1.27.4 解压到项目的 `.tools/`，不修改系统 PATH。测试与构建优先使用本地 `.tools/go`，否则使用 PATH 中的 Go。
+
+在本目录执行以下命令。macOS 首次运行 UI 测试前，请在 `npm ci` 后执行 `npx playwright install chromium --only-shell`。
+
+```sh
 npm ci
-npm run setup:go
 npm run format:check
 npm test
 npm run build
@@ -104,15 +121,13 @@ npm run test:ui
 npm run package
 ```
 
-`setup:go` 面向 Windows x64，将经 SHA-256 校验的 Go 1.27.4 解压到本项目 .tools，不修改系统 PATH。已安装 Go 的其他平台可略过此步。测试与构建优先使用本地 .tools/go，否则使用 PATH 中的 Go。
-
 提交前运行 `npm run format` 自动整理代码。`npm run format:check` 只检查文件，有差异时返回非零退出码。GitHub Actions 在测试前执行同一项检查。
 
 - Go 使用 `gofmt`，范围为 `backend/`，跳过本机的 `local_*_test.go`。
 - Prettier 处理 `ui/` 的 JavaScript、HTML 和 CSS，以及 `tests/` 的 CJS 和 `scripts/` 的 MJS 文件。使用 UTF-8、LF、两空格缩进，目标行宽 100，JavaScript 优先使用单引号并保留分号。
 - PowerShell 脚本按 `.editorconfig` 使用四空格缩进。格式化命令不处理 PowerShell、第三方 SDK 或构建产物。
 
-UI 测试在 Windows 优先使用已安装的 Microsoft Edge；没有浏览器时使用 Playwright Chromium，先执行：
+Windows 上的 UI 测试优先使用已安装的 Microsoft Edge。没有 Edge 时，在 PowerShell 中执行以下命令安装 Playwright Chromium。
 
 ```powershell
 $env:PLAYWRIGHT_BROWSERS_PATH = Join-Path (Get-Location) '.tools/browsers'
@@ -157,11 +172,13 @@ npm run dev
 1. 确定稳定插件 ID 和 publisher，同步 manifest.json、backend/main.go 及 workbench contribution ID。
 2. 将 source 和 homepage 指向公开源码仓库，在商店候选信息中填写许可证 `Apache-2.0`。
 3. 在目标 DBX 版本安装最终候选包，使用测试 Redis 验证 String 及需要支持的集合成员详情。
-4. 运行 `npm run release:check` 核对正式身份、版本和源码地址。在干净提交上执行 `npm run package` 和 `npm run release:check -- --artifact`，用 Go 1.27.4 和 Windows 自带的 bsdtar 校验 Windows x64 包的元数据、清单、UI 文件与后端构建提交。发布时另检查 Release 标签、触发提交及检出提交是否一致。
+4. 运行 `npm run release:check` 核对正式身份、版本和源码地址。在三个目标平台分别从干净提交执行 `npm run package` 和 `npm run release:check -- --artifact --smoke`。校验覆盖元数据、清单、UI、后端构建提交和系统架构。`--smoke` 会启动刚构建的后端，使用临时配置完成初始化和 Redis 值解码，无需连接 Redis。发布时另检查 Release 标签、触发提交及检出提交是否一致。
 5. 向插件自己的 GitHub Release 上传未签名 .dbxp、.artifact.json 和汇总 release-candidates.json。
 6. 按 dbx-store 的贡献指南提交候选信息，等待维护者审核和仓库签名。
 
-[发布工作流](.github/workflows/plugin-release.yml)目前仅构建 Windows x64，调用的 DBX 复用工作流已固定到 `plugin-cli-v0.1.10` 对应的完整提交 SHA。扩展平台时需增加原生 runner 和对应安装验证。
+[日常检查](.github/workflows/check.yml)和[发布工作流](.github/workflows/plugin-release.yml)共用[平台清单](scripts/check-release.mjs)，可用 `npm run release:check -- --matrix` 查看。推送和 PR 只做构建与验证。发布工作流调用固定提交的 DBX CLI 0.1.10 复用工作流，将三个目标汇总到同一份 `release-candidates.json`。
+
+源码清单中的 `bin/dbx-plugin-redis-protobuf` 是通用入口。[DBX CLI 打包时](https://github.com/t8y2/dbx/blob/333a92a09d5b3f17d3fc8447541b7147b6030de2/plugins/sdk/cli/src/lib.rs#L1023-L1026)根据 `dbx-plugin.toml` 写入 `bin/<目标平台>/dbx-plugin-redis-protobuf`，仅 Windows 追加 `.exe`。
 
 源文件 `manifest.json` 在 `entrypoints.backend` 中显式声明了 `protocol_versions: [1]` 和 `transport: "stdio-jsonl"`。[DBX CLI 0.1.10 打包时](https://github.com/t8y2/dbx/blob/333a92a09d5b3f17d3fc8447541b7147b6030de2/plugins/sdk/cli/src/lib.rs#L1013-L1022)会省略这两个默认值。[DBX 宿主](https://github.com/t8y2/dbx/blob/333a92a09d5b3f17d3fc8447541b7147b6030de2/crates/dbx-plugin-runtime/src/plugins/manifest.rs#L171-L200)读取包内清单时会使用相同的默认值。
 

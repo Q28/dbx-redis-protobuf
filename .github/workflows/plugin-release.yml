@@ -7,12 +7,15 @@ permissions:
 jobs:
   identity:
     runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.targets.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node scripts/check-release.mjs
+      - id: targets
+        run: node scripts/check-release.mjs --matrix
   release:
     needs: identity
     uses: t8y2/dbx/.github/workflows/plugin-release-reusable.yml@333a92a09d5b3f17d3fc8447541b7147b6030de2 # plugin-cli-v0.1.10
@@ -21,10 +24,10 @@ jobs:
       package-command: |
         node scripts/check-release.mjs
         dbx-plugin package .
-        node scripts/check-release.mjs --artifact
+        node scripts/check-release.mjs --artifact --smoke
       package-path: dist/*.dbxp
       metadata-path: dist/*.artifact.json
       plugin-cli-version: '0.1.10'
       go-version: '1.27.4'
       rust-toolchain: ''
-      build-matrix: '{"include":[{"runner":"windows-2022","target":"windows-x64"}]}'
+      build-matrix: ${{ needs.identity.outputs.matrix }}

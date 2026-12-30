@@ -20,7 +20,7 @@
         1
       ],
       "transport": "stdio-jsonl",
-      "executable": "bin/windows-x64/dbx-plugin-redis-protobuf.exe"
+      "executable": "bin/dbx-plugin-redis-protobuf"
     },
     "ui": {
       "root": "ui",
