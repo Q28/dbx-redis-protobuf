@@ -6,7 +6,23 @@
 - 使用本机 Edge 和 Go 后端，搜索含 1,450,000 个连续 `X` 的字段。计数为 1,450,000 处、1 行，Shift + Enter 可从首处跳至最后一处。
 - Windows、macOS、Linux 的 x64 和 ARM64 六个目标均通过后端及测试程序编译和 `go vet`。Windows x64 开发包通过大小、SHA-256 和界面文件校验。
 - 在本机 x64 Docker 的断网容器中运行 Linux x64 与 ARM64 测试程序，分别通过初始化和 `redis/codec/decode` 解析 `08 2A`，均得到 `{"id":"42"}`。ARM64 使用模拟执行，未连接实际 Redis 服务。
-- 本轮没有在 Windows ARM64、macOS 或 Linux ARM64 原生桌面环境中安装插件。六平台原生打包与包内解码仍需在对应 runner 上验证。
+
+### v0.3.0 六平台原生构建与解码验证
+
+`dev` 提交 [`13e2175`](https://github.com/Q28/dbx-redis-protobuf/commit/13e2175d99597503e54ace2458a8059e16b099bb) 的 [GitHub Actions 检查](https://github.com/Q28/dbx-redis-protobuf/actions/runs/52686733378) 全部通过（7/7）。[基础检查](https://github.com/Q28/dbx-redis-protobuf/actions/runs/52686733378/job/163053537303)覆盖格式、版本、Go 测试与竞态检测、输入编码测试、后端构建和工作台 UI 测试。
+
+| 平台 | GitHub Actions 运行环境 | 测试 | 原生打包 | 包校验与解码 |
+| --- | --- | --- | --- | --- |
+| [Windows x64](https://github.com/Q28/dbx-redis-protobuf/actions/runs/52686733378/job/163054371910) | `windows-2022` | 通过 | 通过 | 通过 |
+| [Windows ARM64](https://github.com/Q28/dbx-redis-protobuf/actions/runs/52686733378/job/163054371906) | `windows-11-arm` | 通过 | 通过 | 通过 |
+| [macOS Apple Silicon](https://github.com/Q28/dbx-redis-protobuf/actions/runs/52686733378/job/163054372005) | `macos-26` | 通过 | 通过 | 通过 |
+| [macOS Intel x64](https://github.com/Q28/dbx-redis-protobuf/actions/runs/52686733378/job/163054371977) | `macos-26-intel` | 通过 | 通过 | 通过 |
+| [Linux x64](https://github.com/Q28/dbx-redis-protobuf/actions/runs/52686733378/job/163054372146) | `ubuntu-24.04` | 通过 | 通过 | 通过 |
+| [Linux ARM64](https://github.com/Q28/dbx-redis-protobuf/actions/runs/52686733378/job/163054371953) | `ubuntu-24.04-arm` | 通过 | 通过 | 通过 |
+
+六个平台均执行了 `npm test`、`npm run package` 和 `npm run release:check -- --artifact --smoke`。[校验脚本](scripts/check-release.mjs)核对包内后端的构建提交、操作系统和架构，再用隔离配置启动后端。各平台均通过 `plugin/initialize`，并通过 `redis/codec/decode` 将 `08 2A` 解码为 `{"id":"42"}`。
+
+本轮 CI 未在 DBX 桌面端安装插件，也未连接实际 Redis 服务。各平台的桌面安装与 Redis 值详情联调仍需单独验证。
 
 ## 2026-12-30 · v0.2.1 三平台构建检查
 
