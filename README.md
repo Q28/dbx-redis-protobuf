@@ -2,7 +2,7 @@
 
 面向 DBX 的通用 Redis Protobuf 只读解码插件。导入自己的 `.proto` 文件，选择消息类型后，可在 Redis 值详情直接查看 JSON，也可在独立工作台粘贴字节或读取二进制文件试解码。
 
-当前源码为 **v0.2.1（未发布）**，构建目标包括 Windows x64、macOS Apple Silicon 和 macOS Intel x64。GitHub 最新发布版 [v0.2.0](https://github.com/Q28/dbx-redis-protobuf/releases/tag/v0.2.0) 仅提供 Windows x64 包。发布者为 `q28`，插件 ID 为 `io.github.q28.redis-protobuf`。
+当前版本 [v0.2.1](https://github.com/Q28/dbx-redis-protobuf/releases/tag/v0.2.1) 提供 Windows x64、macOS Apple Silicon 和 macOS Intel x64 三种安装包。发布者为 `q28`，插件 ID 为 `io.github.q28.redis-protobuf`。GitHub Release 提供未签名审核包，日常使用请从 DBX 插件中心安装已签名版本。
 
 [发布历史与升级说明](CHANGELOG.md) · [验证记录](VALIDATION.md)
 

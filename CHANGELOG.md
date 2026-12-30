@@ -2,7 +2,7 @@
 
 发布日期以 GitHub Release 为准。GitHub 上的插件包供 DBX 商店审核签名，日常使用建议从 DBX 插件中心安装签名版。各版本的测试范围见[验证记录](VALIDATION.md)。
 
-## v0.2.1（未发布）
+## [v0.2.1](https://github.com/Q28/dbx-redis-protobuf/releases/tag/v0.2.1) · 2026-12-30
 
 ### 平台支持
 
