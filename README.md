@@ -12,19 +12,19 @@
 
 **开发与审核**使用 `.dbxp` 包。GitHub Release 提供未签名候选包，商店审核和签名单独进行。按 **DBX 实际运行架构** 选择文件，尤其注意 Apple Silicon 上运行的 DBX 是 ARM64 版还是 Intel 版。
 
-| DBX 运行平台 | 安装包后缀 | [v0.2.1 已发布](https://github.com/Q28/dbx-redis-protobuf/releases/tag/v0.2.1) | v0.3.0 开发中 |
+| DBX 运行平台 | 安装包后缀 | [v0.2.1](https://github.com/Q28/dbx-redis-protobuf/releases/tag/v0.2.1) | [v0.3.0](https://github.com/Q28/dbx-redis-protobuf/releases/tag/v0.3.0) |
 | --- | --- | --- | --- |
-| Windows x64 | `-windows-x64.dbxp` | 有 | 支持构建 |
-| Windows ARM64 | `-windows-arm64.dbxp` | 无 | 新增构建 |
-| macOS Apple Silicon | `-darwin-arm64.dbxp` | 有 | 支持构建 |
-| macOS Intel x64 | `-darwin-x64.dbxp` | 有 | 支持构建 |
-| Linux x64 | `-linux-x64.dbxp` | 无 | 新增构建 |
-| Linux ARM64 | `-linux-arm64.dbxp` | 无 | 新增构建 |
+| Windows x64 | `-windows-x64.dbxp` | 有 | 有 |
+| Windows ARM64 | `-windows-arm64.dbxp` | 无 | 新增 |
+| macOS Apple Silicon | `-darwin-arm64.dbxp` | 有 | 有 |
+| macOS Intel x64 | `-darwin-x64.dbxp` | 有 | 有 |
+| Linux x64 | `-linux-x64.dbxp` | 无 | 新增 |
+| Linux ARM64 | `-linux-arm64.dbxp` | 无 | 新增 |
 
 [插件清单](manifest.json)要求 DBX ≥ 0.6.55。要在 Redis 详情中使用，还需确认宿主提供「解码 → 插件」入口。插件 ID 为 `io.github.q28.redis-protobuf`。
 
 > [!NOTE]
-> 本文对应 `dev` 分支的 **v0.3.0（未发布）**。定位 Proto 错误、逐处搜索 JSON、导入配置和切换生效项前的预览均为本版新增功能。各平台验证范围见[验证记录](VALIDATION.md)。
+> 本文对应 **v0.3.0**。本版支持定位 Proto 错误、逐处搜索 JSON，以及在导入配置和切换生效项前预览差异。各平台验证范围见[验证记录](VALIDATION.md)。
 
 ## 第一次试解码
 
